@@ -1,0 +1,46 @@
+# CLAUDE.md
+
+Guidance for Claude Code when working in this repository.
+
+## What this is
+
+KimFlow is a local, single-user app that turns a reference link and the user's own clips into a finished video.
+A FastAPI server on `127.0.0.1:8765` serves a React UI. `README.md` is the end-user guide.
+
+## Commands
+
+```bash
+bash start.sh                                          # create .venv, install requirements, start the app
+.venv/bin/python run.py                                # start only (KIMFLOW_PORT, KIMFLOW_NO_BROWSER=1)
+.venv/bin/python -m unittest tests.test_kimflow        # all tests; online services are faked, FFmpeg is real
+.venv/bin/python -m unittest tests.test_kimflow.Pieces.test_links   # one test
+cd frontend && npm install && npm run build            # rebuild the UI into frontend/dist
+cd frontend && npm run dev                             # Vite dev server, proxies /api to port 8765
+```
+
+`frontend/dist` is committed because users run the app without Node. Rebuild and commit it with any change in
+`frontend/src`.
+
+## Architecture
+
+- Steps run in the order of `db.STEPS`: transcript, script, voice, assemble, export, publish. Each has a module in
+  `backend/steps/` (`thumbnail.py` supports publish).
+- `backend/pipeline.py` runs the steps on a single worker thread. Statuses are
+  `todo -> queued -> running -> review -> approved`, or `error`. A step needs all earlier steps approved, and
+  finishing or editing one resets the later ones.
+- Step functions take `(video, progress)` and return a dict of values to save on the video. Publish is not in
+  `pipeline.RUN`: it only starts when the user presses Upload.
+- `backend/db.py` stores each video as a JSON document in SQLite, with its files in `data/videos/<id>/`.
+  Change videos through `db.update`, which holds the lock.
+- `backend/settings.py` holds `DEFAULTS`, including prompts and model names. `save` ignores unknown keys, so a new
+  setting must be added there.
+- `backend/llm.py` tries Gemini first, then OpenAI. `backend/ff.py` wraps the FFmpeg from `imageio-ffmpeg`.
+
+## Rules
+
+- Raise `StepError` with a plain, actionable message for problems the user can fix; the API returns it as a 400.
+- Keep the `only_this_page` middleware in `backend/main.py`: it checks the host and requires `x-kimflow: 1` on writes.
+- Never send saved API keys to the UI (`settings.public` blanks them), and never commit `data/`, which holds keys.
+- Never upload to YouTube without an explicit user action.
+- Keep Linux and Windows working: `start.sh` and `start.bat` should stay in step.
+- Tests must set `KIMFLOW_DATA` to a temporary folder before importing `backend`.
