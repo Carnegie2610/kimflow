@@ -1,0 +1,192 @@
+"""One full run with stand-ins for the online services, plus checks of the fiddly parts.
+
+Run with:  .venv/bin/python -m unittest -v tests.test_kimflow
+"""
+import json
+import os
+import subprocess
+import tempfile
+import time
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+TMP = tempfile.TemporaryDirectory()
+os.environ["KIMFLOW_DATA"] = TMP.name + "/data"
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from backend import db, ff, llm, main, settings  # noqa: E402
+from backend.steps import assemble, export, publish, script, transcript, voice  # noqa: E402
+
+SOURCE = ("Bees are small but they do a huge job for farms all over the world. In 1990 a farmer counted 500 hives "
+          "near his house. Without bees many fruits would simply never grow at all.")
+STORY = ("What if breakfast vanished tomorrow? Tiny workers keep it on your table. Somebody once counted 500 homes for them "
+         "beside a single farm. I think that is amazing. Look after them, and they will look after you.")
+
+
+def fake_ask(prompt, light=False):
+    if "JSON object" in prompt:
+        return 'Sure: {"title":"Tiny workers","description":"About bees","tags":["bees","farm"],"thumbnail_text":"No more fruit?"}', "fake"
+    return ("- bees matter" if "bullet points" in prompt else "**Script:**\n\n" + STORY), "fake"
+
+
+def fake_speak(voice_id, text, lang, speed, dst):
+    ff.run(["-f", "lavfi", "-i", f"sine=frequency=220:duration={len(text) / 15:.2f}", "-ar", 48000, "-ac", 1, dst])
+
+
+class Pieces(unittest.TestCase):
+    def test_links(self):
+        for url in ("https://youtu.be/R73DeWquMB8?si=x", "youtube.com/shorts/R73DeWquMB8",
+                    "https://m.youtube.com/watch?v=R73DeWquMB8&t=4"):
+            self.assertEqual(transcript.video_id(url), "R73DeWquMB8")
+        for url in ("https://evil.com/watch?v=R73DeWquMB8", "https://youtube.com/@name", "hello"):
+            with self.assertRaises(db.StepError):
+                transcript.video_id(url)
+
+    def test_captions(self):
+        f = lambda u: [{"ext": "json3", "url": u}]
+        info = {"language": "tl", "subtitles": {"en": f("en"), "fil": f("fil")}, "automatic_captions": {"tl-orig": f("auto")}}
+        self.assertEqual(transcript.pick_captions(info)[1], "fil")
+        info["subtitles"] = {"en": f("translated")}
+        self.assertEqual(transcript.pick_captions(info)[1:], ("auto", "automatic captions"))
+        self.assertIsNone(transcript.pick_captions({"language": "tl"}))
+        raw = json.dumps({"events": [{"tStartMs": 0, "segs": [{"utf8": "[Music]"}]},
+                                     {"tStartMs": 900, "segs": [{"utf8": "Hi &amp; "}, {"utf8": "welcome"}]},
+                                     {"tStartMs": 950, "segs": [{"utf8": "\n"}]}]})
+        self.assertEqual(transcript.parse_json3(raw), [{"start": 0.9, "text": "Hi & welcome"}])
+
+    def test_originality(self):
+        c = script.check("Remember, bees are small but they do a huge job every day in 2031.", SOURCE)
+        self.assertEqual(c["copied"], ["bees are small but they do a huge job"])
+        self.assertEqual(c["new_numbers"], ["2031"])
+
+    def test_word_times(self):
+        spoken = [("It's", 0.0, 0.3), ("time", 0.3, 0.6), ("to", 0.6, 0.7), ("go", 0.7, 1.0)]
+        self.assertEqual(voice.align("It’s time – to go!", spoken, 10, 11)[-1], ["go!", 10.7, 11.0])
+        self.assertAlmostEqual(voice.spread("one two. three", 0, 3)[-1][2], 3, places=2)
+        self.assertTrue(all(len(c) <= 50 for c in voice.chunks(SOURCE * 3, 50)))
+        self.assertEqual(" ".join(voice.chunks(SOURCE, 80)), SOURCE)
+
+    def test_short_stops_at_a_sentence(self):
+        self.assertEqual(export.short_end([["a.", 0, 90], ["b", 90, 100], ["c.", 100, 180]], 175), 90)
+
+    def test_schedule(self):
+        meta, soon = {"title": "T", "tags": "a, b,, c"}, datetime.now(timezone.utc) + timedelta(hours=2)
+        b = publish.body(meta, {"when": "schedule", "publish_at": soon.isoformat()}, "en")
+        self.assertEqual((b["status"]["privacyStatus"], b["snippet"]["tags"]), ("private", ["a", "b", "c"]))
+        self.assertTrue(b["status"]["publishAt"].endswith("Z"))
+        for bad in ({"when": "schedule", "publish_at": "2020-01-01T00:00:00Z"}, {"when": "schedule"}, {"when": "x"}):
+            with self.assertRaises(db.StepError):
+                publish.body(meta, bad, "en")
+
+
+class OpenAIOnly(unittest.TestCase):
+    """The OpenAI voice against a small stand-in server that speaks the same messages."""
+
+    def test_voice(self):
+        import base64
+        import threading
+        from websockets.sync.server import serve
+
+        said, seen = ["Sure! Bees are great, what else?", SOURCE], []
+
+        def handle(socket):
+            seen.append([json.loads(socket.recv()), json.loads(socket.recv())])
+            half = base64.b64encode(b"\0\1" * 12000).decode()
+            for event in ({"type": "session.updated"}, {"type": "response.output_audio.delta", "delta": half},
+                          {"type": "response.output_audio.delta", "delta": half},
+                          {"type": "response.output_audio_transcript.done", "transcript": said.pop(0)},
+                          {"type": "response.done", "response": {"status": "completed"}}):
+                socket.send(json.dumps(event))
+
+        s = {**settings.DEFAULTS, "openai_key": "k"}
+        self.assertEqual(settings.voice_for("fil", s), "openai:marin")
+        out = Path(TMP.name) / "openai.wav"
+        with serve(handle, "127.0.0.1", 0) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            real, voice.OPENAI_SOCKET = voice.OPENAI_SOCKET, f"ws://127.0.0.1:{server.socket.getsockname()[1]}/?model="
+            try:
+                voice._openai(s, "marin", SOURCE, "fil", 10, out)
+            finally:
+                voice.OPENAI_SOCKET = real
+                server.shutdown()
+        self.assertEqual(len(seen), 2)  # the first answer was chat, not the script, so it was asked again
+        self.assertEqual(seen[0][0]["session"]["audio"]["output"]["speed"], 1.1)
+        self.assertAlmostEqual(ff.wav_seconds(out), 1.0, places=2)
+
+
+class FullRun(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        media, music = Path(TMP.name) / "media", Path(TMP.name) / "music"
+        (media / "farm").mkdir(parents=True), music.mkdir()
+        for i, src in enumerate(("testsrc2=s=640x360", "mandelbrot=s=480x640", "smptebars=s=640x480")):
+            ff.run(["-f", "lavfi", "-i", f"{src}:r=25", "-t", 4 + i, "-pix_fmt", "yuv420p", media / "farm" / f"it's clip {i}.mp4"])
+        ff.run(["-f", "lavfi", "-i", "gradients=s=900x700", "-frames:v", 1, media / "farm" / "photo.png"])
+        ff.run(["-f", "lavfi", "-i", "sine=frequency=90:duration=3", music / "tune.mp3"])
+        (Path(TMP.name) / "secret.png").write_bytes(b"x")
+        llm.ask, llm.available, voice.speak = fake_ask, lambda: True, fake_speak
+        cls.web = TestClient(main.app, base_url="http://127.0.0.1:8765", headers={"X-KimFlow": "1"})
+        cls.web.put("/api/settings", json={"library_folder": str(media), "music_folder": str(music), "quality": 720,
+                                           "gemini_key": "sekret", "subtitles_wide": "both"})
+
+    def wait(self, video_id, step):
+        for _ in range(900):
+            v = self.web.get("/api/videos/" + video_id).json()
+            if v["steps"][step]["status"] not in ("queued", "running", "todo"):
+                self.assertNotEqual(v["steps"][step]["status"], "error", v["steps"][step]["message"])
+                return v
+            time.sleep(0.1)
+        self.fail("too slow")
+
+    def test_safety(self):
+        self.assertNotIn("sekret", self.web.get("/api/settings").text)
+        self.assertEqual(self.web.get("/api/videos", headers={"host": "evil.com"}).status_code, 403)
+        self.assertEqual(self.web.post("/api/videos", json={}, headers={"X-KimFlow": "0"}).status_code, 403)
+        self.assertEqual(self.web.get("/api/library/thumb", params={"path": "../secret.png"}).status_code, 400)
+
+    def test_link_to_video(self):
+        web = self.web
+        v = web.post("/api/videos", json={"angle": "I keep bees"}).json()
+        url = "/api/videos/" + v["id"]
+        self.assertEqual(web.post(url + "/run/voice").status_code, 400)  # steps run in order
+        web.put(url + "/text/transcript", json={"text": SOURCE, "language": "en"})
+        web.put("/api/settings", json={"auto": {"script": True, "voice": True, "assemble": True}})
+        web.post(url + "/approve/transcript")
+        web.post(url + "/run/script")
+        v = self.wait(v["id"], "export")  # auto-continue carries it all the way here
+        self.assertEqual(v["script"], STORY)
+        self.assertEqual(v["steps"]["assemble"]["status"], "approved")
+        self.assertEqual(v["meta"]["title"], "Tiny workers")
+        self.assertIn("AI-generated", v["meta"]["description"])
+        overlap = settings.load()["transition_seconds"]
+        self.assertGreaterEqual(assemble.covered(v["timeline"], overlap), v["voice_seconds"])
+        for name, size in {"16:9": (1280, 720), "9:16": (720, 1280)}.items():
+            x = v["exports"][name]
+            info = ff.probe(db.folder(v["id"]) / x["file"])
+            self.assertEqual((info["width"], info["height"]), size)
+            self.assertTrue(info["audio"])
+            self.assertAlmostEqual(info["seconds"], v["voice_seconds"] + assemble.TAIL, delta=0.15)
+            frames = subprocess.run([ff.exe(), "-i", str(db.folder(v["id"]) / x["file"]), "-map", "0:v", "-f", "null", "-"],
+                                    capture_output=True, text=True).stderr.rsplit("frame=", 1)[1].split()[0]
+            self.assertAlmostEqual(int(frames), info["seconds"] * 30, delta=3)
+        self.assertIn("-->", web.get(url + "/file/5_wide.srt").text)
+        self.assertEqual(web.get(url + "/file/6_thumbnail_short.jpg").status_code, 200)
+
+        # Editing the timeline: too-long values are limited, gaps are filled, later steps start over.
+        items = v["timeline"][:1]
+        items[0]["seconds"] = 999
+        v = web.put(url + "/timeline", json=items).json()
+        self.assertGreaterEqual(assemble.covered(v["timeline"], overlap), v["voice_seconds"])
+        self.assertEqual(v["steps"]["export"]["status"], "todo")
+        items[0]["path"] = "../secret.png"
+        self.assertEqual(web.put(url + "/timeline", json=items).status_code, 400)
+        web.post(url + "/preview")
+        self.wait(v["id"], "assemble")
+        self.assertEqual(web.get(url + "/file/5_preview.mp4").status_code, 200)
+        self.assertEqual(web.post(url + "/publish", json={}).status_code, 400)  # export is not approved any more
+
+
+if __name__ == "__main__":
+    unittest.main()

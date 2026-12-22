@@ -1,0 +1,8 @@
+.venv/
+data/
+library/*
+music/*
+!library/example-folder/
+!**/.gitkeep
+node_modules/
+__pycache__/

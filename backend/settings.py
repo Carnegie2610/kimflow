@@ -1,0 +1,120 @@
+"""App settings, with the default prompts. Everything here can be changed on the Settings page."""
+from . import db
+
+SECRETS = ["gemini_key", "openai_key", "azure_key"]
+
+DEFAULTS = {
+    "gemini_key": "",
+    "openai_key": "",
+    "azure_key": "",
+    "azure_region": "",
+    "gemini_model": "gemini-3.8-flash",
+    "gemini_light_model": "gemini-3.5-flash-lite",
+    "openai_model": "gpt-6-luna",
+    "openai_transcribe_model": "gpt-transcribe",
+    "openai_image_model": "gpt-image-2.5-flare",
+    "gemini_voice_model": "gemini-3.8-flash-tts",
+    "openai_voice_model": "gpt-realtime-2.1-mini",
+    "use_openai_backup": True,
+    "whisper_model": "small",
+    "auto": {"transcript": False, "script": False, "voice": False, "assemble": False, "export": False},
+    "script_language": "same",
+    "voice_en": "auto",
+    "voice_fil": "auto",
+    "voice_speed": 0,
+    "library_folder": str(db.ROOT / "library"),
+    "music_folder": str(db.ROOT / "music"),
+    "clip_min": 3.0,
+    "clip_max": 6.0,
+    "transitions": ["fade", "slideleft", "slideup", "wiperight", "zoomin", "hblur", "circleopen"],
+    "transition_seconds": 0.5,
+    "fit": "crop",
+    "music_on": True,
+    "music_volume": 12,
+    "formats": ["16:9", "9:16"],
+    "custom_width": 1080,
+    "custom_height": 1350,
+    "quality": 1080,
+    "subtitles_wide": "file",
+    "subtitles_tall": "burn",
+    "short_max_seconds": 175,
+    "disclosure": "The voice in this video is AI-generated.",
+    "prompts": {
+        "script": (
+            "You write voiceover scripts for a YouTube channel.\n"
+            "Tone: warm, clear storytelling, like explaining something interesting to a friend.\n"
+            "Open with a hook in the first two sentences. Use short sentences that are easy to say aloud.\n"
+            "Build your own structure and use fresh examples and commentary. Do not follow the order "
+            "or the wording of the source.\n"
+            "End with a short conclusion and one friendly invitation to subscribe."
+        ),
+        "title": "One YouTube title, under 70 characters. Specific and honest, no clickbait, no all caps.",
+        "description": "A YouTube description of 2 short paragraphs, then 3 relevant hashtags on the last line.",
+        "tags": "10 to 15 YouTube tags, each 1 to 3 words.",
+        "thumbnail_text": "Text for the thumbnail: 2 to 5 words that create curiosity.",
+        "thumbnail_wide": (
+            "A bold, high-contrast YouTube thumbnail with one clear subject and lots of empty space for the "
+            "headline. Do not copy any existing channel's branding."
+        ),
+        "thumbnail_tall": (
+            "A bold vertical cover image with one clear subject in the centre and the headline in the top third."
+        ),
+    },
+}
+
+
+def load() -> dict:
+    saved = db.kv_get("settings", {})
+    out = {**DEFAULTS, **saved}
+    for group in ("auto", "prompts"):
+        out[group] = {**DEFAULTS[group], **saved.get(group, {})}
+    return out
+
+
+def voice_for(lang, s=None) -> str:
+    """The default voice. 'auto' follows whichever key is saved, free services first."""
+    s = s or load()
+    if s["voice_" + lang] != "auto":
+        return s["voice_" + lang]
+    if s["gemini_key"]:
+        return {"en": "gemini:Charon", "fil": "gemini:Kore"}[lang]
+    if s["azure_key"] and s["azure_region"]:
+        return {"en": "azure:en-US-AndrewMultilingualNeural", "fil": "azure:fil-PH-BlessicaNeural"}[lang]
+    if s["openai_key"]:
+        return {"en": "openai:cedar", "fil": "openai:marin"}[lang]
+    return {"en": "edge:en-US-AndrewMultilingualNeural", "fil": "edge:fil-PH-BlessicaNeural"}[lang]
+
+
+def public() -> dict:
+    """Settings for the page. Keys are never sent back, only whether one is saved."""
+    out = load()
+    for name in SECRETS:
+        out[name] = ""
+        out[name + "_saved"] = bool(load()[name])
+    out["voice_now"] = {lang: voice_for(lang) for lang in ("en", "fil")}
+    out["default_prompts"] = DEFAULTS["prompts"]
+    return out
+
+
+def save(change: dict) -> dict:
+    current = load()
+    for key, value in change.items():
+        if key not in DEFAULTS:
+            continue
+        if key in SECRETS and not value:
+            continue  # an empty box means "keep the saved key"
+        if key in SECRETS and value == "-":
+            value = ""  # a dash removes it
+        if isinstance(value, str) and key not in SECRETS:
+            value = value.strip()
+            if not value and key != "disclosure":
+                value = DEFAULTS[key]
+        elif isinstance(value, str):
+            value = value.strip()
+        if key in ("auto", "prompts"):
+            value = {**current[key], **{k: v for k, v in value.items() if k in DEFAULTS[key]}}
+        current[key] = value
+    if float(current["clip_max"]) < float(current["clip_min"]):
+        current["clip_max"] = current["clip_min"]
+    db.kv_set("settings", current)
+    return public()
