@@ -10,9 +10,10 @@ const PROMPTS = [
 
 function Key({ name, label, hint, settings, saveSettings }) {
   const saved = settings[name + '_saved']
+  const [round, setRound] = useState(0) // a new round empties the box once the key is saved
   return (
     <Field label={label} hint={hint}>
-      <span className="key"><Saved type="password" autoComplete="off" value="" placeholder={saved ? 'Saved. Type a new key to replace it.' : 'Paste the key'} onSave={v => saveSettings({ [name]: v })} />
+      <span className="key"><Saved key={round} type="password" autoComplete="off" value="" placeholder={saved ? 'Saved. Type a new key to replace it.' : 'Paste the key'} onSave={async v => { if (await saveSettings({ [name]: v })) setRound(round + 1) }} />
         {saved && <button type="button" onClick={() => saveSettings({ [name]: '-' })}>Remove</button>}</span>
     </Field>
   )

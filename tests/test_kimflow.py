@@ -76,6 +76,18 @@ class Pieces(unittest.TestCase):
     def test_short_stops_at_a_sentence(self):
         self.assertEqual(export.short_end([["a.", 0, 90], ["b", 90, 100], ["c.", 100, 180]], 175), 90)
 
+    def test_keys_in_the_wrong_box(self):
+        for change in ({"gemini_key": "sk-proj-x"}, {"azure_key": "sk-x"}, {"openai_key": "AIzaX"}, {"openai_key": "sk-ant-x"}):
+            with self.assertRaises(db.StepError):
+                settings.save(change)
+        before = db.kv_get("settings", {})
+        try:
+            db.kv_set("settings", {"gemini_key": "sk-old"})
+            s = settings.load()
+            self.assertEqual((s["gemini_key"], s["openai_key"]), ("", "sk-old"))
+        finally:
+            db.kv_set("settings", before)
+
     def test_schedule(self):
         meta, soon = {"title": "T", "tags": "a, b,, c"}, datetime.now(timezone.utc) + timedelta(hours=2)
         b = publish.body(meta, {"when": "schedule", "publish_at": soon.isoformat()}, "en")

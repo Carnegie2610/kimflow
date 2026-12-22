@@ -63,11 +63,24 @@ DEFAULTS = {
 }
 
 
+def check_key(name, key):
+    """Catch a key pasted into the wrong box before it is sent to the wrong company."""
+    if key.startswith("sk-ant-"):
+        raise db.StepError("That is an Anthropic key. KimFlow needs an OpenAI or Gemini key.")
+    if name != "openai_key" and key.startswith("sk-"):
+        raise db.StepError("That looks like an OpenAI key. Paste it into the OpenAI box instead. It was not saved here.")
+    if name == "openai_key" and key.startswith(("AIza", "AQ.")):
+        raise db.StepError("That looks like a Google key. Paste it into the Gemini box instead. It was not saved here.")
+
+
 def load() -> dict:
     saved = db.kv_get("settings", {})
     out = {**DEFAULTS, **saved}
     for group in ("auto", "prompts"):
         out[group] = {**DEFAULTS[group], **saved.get(group, {})}
+    if out["gemini_key"].startswith("sk-"):  # saved in the wrong box by an earlier version
+        out["openai_key"] = out["openai_key"] or out["gemini_key"]
+        out["gemini_key"] = ""
     return out
 
 
@@ -111,6 +124,7 @@ def save(change: dict) -> dict:
                 value = DEFAULTS[key]
         elif isinstance(value, str):
             value = value.strip()
+            check_key(key, value)
         if key in ("auto", "prompts"):
             value = {**current[key], **{k: v for k, v in value.items() if k in DEFAULTS[key]}}
         current[key] = value
