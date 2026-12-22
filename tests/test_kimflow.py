@@ -11,7 +11,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-TMP = tempfile.TemporaryDirectory()
+TMP = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # Windows keeps the open database
 os.environ["KIMFLOW_DATA"] = TMP.name + "/data"
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -96,6 +96,40 @@ class Pieces(unittest.TestCase):
         for bad in ({"when": "schedule", "publish_at": "2020-01-01T00:00:00Z"}, {"when": "schedule"}, {"when": "x"}):
             with self.assertRaises(db.StepError):
                 publish.body(meta, bad, "en")
+
+
+class Windows(unittest.TestCase):
+    """Things that only go wrong on Windows. They must pass everywhere."""
+
+    def test_replace_and_delete_a_file_that_is_playing(self):
+        video = db.create({"title": "x"})
+        old, new = db.folder(video["id"]) / "5_wide.mp4", db.folder(video["id"]) / "new.mp4"
+        old.write_bytes(b"old" * 100), new.write_bytes(b"new")
+        with open(old, "rb"):
+            db.replace(new, old)
+            self.assertEqual(old.read_bytes(), b"new")
+            self.assertFalse(new.exists())
+            db.delete(video["id"])
+        self.assertFalse(old.exists() and old.stat().st_size)
+
+    def test_ffmpeg_overwrites_a_file_that_is_playing(self):
+        out = Path(TMP.name) / "playing.wav"
+        fake_speak("", "hello there", "en", 0, out)
+        with open(out, "rb"):
+            fake_speak("", "hello there " * 4, "en", 0, out)
+        self.assertGreater(ff.wav_seconds(out), 2)
+
+    def test_page_scripts_have_the_right_type(self):
+        web = TestClient(main.app, base_url="http://127.0.0.1:8765")
+        script_file = next((main.DIST / "assets").glob("*.js")).name
+        self.assertIn("javascript", web.get("/assets/" + script_file).headers["content-type"])
+
+    def test_copied_path_with_quotes(self):
+        before = settings.load()["music_folder"]
+        try:
+            self.assertEqual(settings.save({"music_folder": '"C:\\My music"'})["music_folder"], "C:\\My music")
+        finally:
+            settings.save({"music_folder": before})
 
 
 class OpenAIOnly(unittest.TestCase):

@@ -1,4 +1,5 @@
 """The local web server. It only listens on this computer."""
+import mimetypes
 import re
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -12,6 +13,10 @@ from . import db, ff, pipeline, settings
 from .db import StepError
 from .steps import assemble, export, publish, script, thumbnail, transcript, voice
 
+# Some Windows PCs have a wrong type for .js in the registry, and then the browser shows an empty page.
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
+
 DIST = db.ROOT / "frontend" / "dist"
 OPTIONS = {"title", "url", "angle", "script_language", "voice", "voice_speed", "folders", "formats", "quality",
            "music_on", "music_seed", "subtitles_wide", "subtitles_tall", "meta", "channel"}
@@ -20,7 +25,7 @@ OPTIONS = {"title", "url", "angle", "script_language", "voice", "voice_speed", "
 @asynccontextmanager
 async def lifespan(_):
     for name in ("library", "music"):
-        (db.ROOT / name).mkdir(exist_ok=True)
+        (db.MEDIA / name).mkdir(parents=True, exist_ok=True)
     pipeline.recover()
     yield
 
@@ -63,6 +68,18 @@ def put_settings(change: dict = Body()):
 @app.get("/api/choices")
 def choices():
     return {"voices": voice.VOICES, "engines": voice.ENGINES, "transitions": assemble.TRANSITIONS}
+
+
+@app.get("/api/reader")
+def reader():
+    return {"version": transcript.reader_version()}
+
+
+@app.post("/api/reader/update")
+def reader_update():
+    if any(pipeline.busy(v) for v in db.all_videos()):
+        raise StepError("Wait for the current step to finish before updating.")
+    return {"version": transcript.update_reader(), "updated": True}
 
 
 @app.post("/api/voices/preview")

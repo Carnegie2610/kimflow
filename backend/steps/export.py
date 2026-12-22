@@ -175,7 +175,7 @@ def render(video, name, progress, quick=False):
     slug = "preview" if quick else SLUG[name]
     work = folder / f"work_{slug}"
     shutil.rmtree(work, ignore_errors=True)
-    work.mkdir()
+    work.mkdir(exist_ok=True)
     try:
         lines = cues(words, 22 if tall else 42)
         if mode in ("burn", "both"):
@@ -210,7 +210,7 @@ def render(video, name, progress, quick=False):
         ff.run([*args, "-filter_complex", graph, "-map", "0:v", "-map", "[out]", "-c:v", "copy", "-c:a", "aac",
                 "-b:a", "192k", "-ac", 2, "-t", f"{total:.3f}", "-movflags", "+faststart", "done.mp4"], cwd=work)
         final = folder / f"5_{slug}.mp4"
-        (work / "done.mp4").replace(final)
+        db.replace(work / "done.mp4", final)
         subtitle_file = None
         if not quick:
             subtitle_file = f"5_{slug}.srt"

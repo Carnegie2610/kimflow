@@ -2,9 +2,12 @@
 import difflib
 import html
 import json
+import os
 import re
 import shutil
+import subprocess
 import sys
+from importlib import metadata
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -33,12 +36,25 @@ def video_id(url: str) -> str:
 def _options(**extra):
     runtimes = {}
     for name in ("deno", "node"):
-        beside = Path(sys.executable).parent / (name + (".exe" if sys.platform == "win32" else ""))
-        path = str(beside) if beside.exists() else shutil.which(name)
+        python = Path(sys.executable).parent  # the installed Windows app keeps programs in python\Scripts
+        path = shutil.which(name, path=os.pathsep.join([str(python), str(python / "Scripts")])) or shutil.which(name)
         if path:
             runtimes[name] = {"path": path}
     return {"quiet": True, "no_warnings": True, "noplaylist": True, "noprogress": True,
             "js_runtimes": runtimes or None, **extra}
+
+
+def update_reader():
+    """YouTube changes often, and yt-dlp follows with a new version every few weeks."""
+    result = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--upgrade", "yt-dlp[default]"],
+                            capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if result.returncode:
+        raise StepError("The YouTube reader could not be updated. Check your internet connection. " + result.stderr.strip()[-300:])
+    return reader_version()
+
+
+def reader_version():
+    return metadata.version("yt-dlp")
 
 
 def pick_captions(info):
@@ -86,6 +102,7 @@ def clean(segments):
 
 
 def whisper(path, progress):
+    os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     from faster_whisper import WhisperModel
 
     name = settings.load()["whisper_model"]
@@ -191,8 +208,8 @@ def run(video, progress):
                     audio.unlink(missing_ok=True)
         except yt_dlp.utils.DownloadError as e:
             reason = re.sub(r"\x1b\[[0-9;]*m", "", str(e))[:250]
-            raise StepError("YouTube did not let the app read this video. Paste the transcript or upload the audio "
-                            f"instead. ({reason})")
+            raise StepError("YouTube did not let the app read this video. Update the YouTube reader in Settings, paste the "
+                            f"transcript, or upload the audio instead. ({reason})")
     else:
         raise StepError("Add a YouTube link, upload audio, or paste the transcript.")
     progress(90, "Tidying up the text")

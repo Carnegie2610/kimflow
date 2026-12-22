@@ -34,6 +34,9 @@ cd frontend && npm run dev                             # Vite dev server, proxie
   Change videos through `db.update`, which holds the lock.
 - `backend/settings.py` holds `DEFAULTS`, including prompts and model names. `save` ignores unknown keys, so a new
   setting must be added there.
+- `packaging/build.ps1` and `kimflow.iss` make the Windows installer, with its own Python. `.github/workflows/windows.yml`
+  builds it, installs it and runs `packaging/smoke.py` against it. An `installed.txt` beside `run.py` moves the data to
+  `%LOCALAPPDATA%\KimFlow` and the media to `Videos\KimFlow`.
 - `backend/llm.py` tries Gemini first, then OpenAI. `backend/ff.py` wraps the FFmpeg from `imageio-ffmpeg`.
 
 ## Rules
@@ -43,4 +46,5 @@ cd frontend && npm run dev                             # Vite dev server, proxie
 - Never send saved API keys to the UI (`settings.public` blanks them), and never commit `data/`, which holds keys.
 - Never upload to YouTube without an explicit user action.
 - Keep Linux and Windows working: `start.sh` and `start.bat` should stay in step.
+  On Windows an open file cannot be replaced or deleted, so use `db.replace` for files the browser may be playing.
 - Tests must set `KIMFLOW_DATA` to a temporary folder before importing `backend`.

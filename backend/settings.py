@@ -22,8 +22,8 @@ DEFAULTS = {
     "voice_en": "auto",
     "voice_fil": "auto",
     "voice_speed": 0,
-    "library_folder": str(db.ROOT / "library"),
-    "music_folder": str(db.ROOT / "music"),
+    "library_folder": str(db.MEDIA / "library"),
+    "music_folder": str(db.MEDIA / "music"),
     "clip_min": 3.0,
     "clip_max": 6.0,
     "transitions": ["fade", "slideleft", "slideup", "wiperight", "zoomin", "hblur", "circleopen"],
@@ -120,6 +120,8 @@ def save(change: dict) -> dict:
             value = ""  # a dash removes it
         if isinstance(value, str) and key not in SECRETS:
             value = value.strip()
+            if key.endswith("_folder"):
+                value = value.strip('"')  # Windows' "Copy as path" adds quotes
             if not value and key != "disclosure":
                 value = DEFAULTS[key]
         elif isinstance(value, str):

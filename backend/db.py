@@ -10,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("KIMFLOW_DATA", ROOT / "data"))
+MEDIA = Path(os.environ.get("KIMFLOW_MEDIA", ROOT))  # holds the default library and music folders
 STEPS = ["transcript", "script", "voice", "assemble", "export", "publish"]
 
 _lock = threading.RLock()
@@ -49,6 +50,15 @@ def folder(video_id) -> Path:
     path = DATA / "videos" / video_id
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def replace(src: Path, dst: Path):
+    """Like src.replace(dst), but it also works on Windows while the browser is still playing dst."""
+    try:
+        src.replace(dst)
+    except PermissionError:
+        shutil.copyfile(src, dst)
+        src.unlink(missing_ok=True)
 
 
 def create(data) -> dict:
@@ -95,4 +105,11 @@ def delete(video_id):
     get(video_id)
     with _lock, con() as c:
         c.execute("DELETE FROM videos WHERE id=?", (video_id,))
-    shutil.rmtree(folder(video_id), ignore_errors=True)
+    path = folder(video_id)
+    shutil.rmtree(path, ignore_errors=True)
+    for left in path.rglob("*"):  # Windows cannot delete a file that is still playing, so free its space instead
+        if left.is_file():
+            try:
+                open(left, "wb").close()
+            except OSError:
+                pass

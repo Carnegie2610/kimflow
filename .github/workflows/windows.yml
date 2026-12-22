@@ -1,0 +1,115 @@
+name: Windows
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: python -m pip install --quiet -r requirements.txt
+      - run: python -m unittest -v tests.test_kimflow
+
+  start-bat:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Start KimFlow the way a developer does
+        shell: pwsh
+        env:
+          KIMFLOW_NO_BROWSER: "1"
+        run: |
+          Start-Process cmd -ArgumentList "/c start.bat > start.log 2>&1"
+          foreach ($i in 1..150) {
+            Start-Sleep 5
+            try { Invoke-RestMethod http://127.0.0.1:8765/api/settings | Out-Null; "It started."; exit 0 } catch {}
+          }
+          Get-Content start.log; exit 1
+
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Build
+        shell: pwsh
+        run: packaging\build.ps1 -Version "0.2.${{ github.run_number }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: KimFlow-Setup
+          path: dist/KimFlow-Setup.exe
+          compression-level: 0
+      - name: Install
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\KimFlow-Setup.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /LOG=install.log" -Wait -PassThru
+          if ($p.ExitCode) { Get-Content install.log -Tail 50; exit 1 }
+          $app = "$env:LOCALAPPDATA\Programs\KimFlow"
+          "Installed size: {0:N0} MB" -f ((Get-ChildItem $app -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+          if (-not (Test-Path "$env:USERPROFILE\Desktop\KimFlow.lnk")) { throw "no desktop shortcut" }
+          "APP=$app" >> $env:GITHUB_ENV
+          "MEDIA=$env:USERPROFILE\Videos\KimFlow" >> $env:GITHUB_ENV
+      - name: Microsoft's C++ files come from the app, not from this machine
+        shell: pwsh
+        run: |
+          & "$env:APP\python\python.exe" -X utf8 packaging\check_dlls.py
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Start it, make two videos, and use the page in Edge
+        shell: pwsh
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          python -m pip install --quiet playwright
+          $env:KIMFLOW_NO_BROWSER = "1"
+          Start-Process "$env:APP\python\python.exe" -ArgumentList "-X utf8 `"$env:APP\run.py`"" -RedirectStandardOutput app.log -RedirectStandardError app-errors.log
+          foreach ($i in 1..60) { Start-Sleep 2; try { Invoke-RestMethod http://127.0.0.1:8765/api/settings | Out-Null; "Started after about $($i * 2) s"; break } catch {} }
+          $ffmpeg = (Get-ChildItem "$env:APP\python\Lib\site-packages\imageio_ffmpeg\binaries\ffmpeg*.exe").FullName
+          python packaging\smoke.py http://127.0.0.1:8765 "$env:MEDIA" "$ffmpeg" shots
+          $failed = $LASTEXITCODE
+          & "$env:APP\python\python.exe" -X utf8 "$env:APP\run.py"  # a second start must notice the first one
+          if ($LASTEXITCODE) { $failed = 1 }
+          Get-Content app.log, app-errors.log, "$env:LOCALAPPDATA\KimFlow\kimflow.log"
+          exit $failed
+      - name: Update over the top, then uninstall
+        shell: pwsh
+        run: |
+          Get-Process python -ErrorAction SilentlyContinue | Where-Object Path -like "$env:APP*" | Stop-Process -Force
+          Start-Sleep 2
+          $p = Start-Process dist\KimFlow-Setup.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES" -Wait -PassThru
+          if ($p.ExitCode) { throw "the update failed" }
+          & "$env:APP\python\python.exe" -c "import yt_dlp, backend.main"
+          if ($LASTEXITCODE) { throw "KimFlow is broken after the update" }
+          Start-Process "$env:APP\unins000.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES" -Wait
+          Start-Sleep 5
+          if (Test-Path "$env:APP\python") { throw "the uninstaller left the program behind" }
+          if (-not (Test-Path "$env:LOCALAPPDATA\KimFlow\kimflow.db")) { throw "the uninstaller deleted the user's data" }
+          if (-not (Test-Path "$env:MEDIA\library")) { throw "the uninstaller deleted the user's clips" }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots
+          path: shots/*.png
