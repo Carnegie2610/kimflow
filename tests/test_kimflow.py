@@ -51,6 +51,11 @@ class Pieces(unittest.TestCase):
         info["subtitles"] = {"en": f("translated")}
         self.assertEqual(transcript.pick_captions(info)[1:], ("auto", "automatic captions"))
         self.assertIsNone(transcript.pick_captions({"language": "tl"}))
+        # Dubbed audio tracks: each dub has its own "-orig" captions, and the first one is not the video's language.
+        dubbed = {"language": "en-US", "automatic_captions": {"ar-orig": f("ar"), "en-orig": f("en"), "en": f("en2")}}
+        self.assertEqual(transcript.pick_captions(dubbed), ("en", "en", "automatic captions"))
+        del dubbed["language"]
+        self.assertIsNone(transcript.pick_captions(dubbed))  # unclear, so listen to the audio instead
         raw = json.dumps({"events": [{"tStartMs": 0, "segs": [{"utf8": "[Music]"}]},
                                      {"tStartMs": 900, "segs": [{"utf8": "Hi &amp; "}, {"utf8": "welcome"}]},
                                      {"tStartMs": 950, "segs": [{"utf8": "\n"}]}]})

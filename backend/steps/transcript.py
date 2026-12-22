@@ -45,8 +45,9 @@ def pick_captions(info):
     """The creator's captions in the video's own language first, then YouTube's automatic ones."""
     auto = info.get("automatic_captions") or {}
     manual = {k: v for k, v in (info.get("subtitles") or {}).items() if k != "live_chat"}
-    original = next((k for k in auto if k.endswith("-orig")), None)
-    lang = info.get("language") or (original or "").removesuffix("-orig")
+    # A video with dubbed audio tracks has one "-orig" entry per dub, so the order says nothing.
+    originals = [k for k in auto if k.endswith("-orig")]
+    lang = info.get("language") or (originals[0].removesuffix("-orig") if len(originals) == 1 else "")
     base = lang.split("-")[0].lower()
 
     def same(key):
@@ -54,9 +55,8 @@ def pick_captions(info):
         return other == base or {other, base} <= FILIPINO
 
     choices = [(k, v, "creator captions") for k, v in manual.items() if same(k) or (not base and len(manual) == 1)]
-    if original:
-        choices.append((original, auto[original], "automatic captions"))
-    elif base:
+    choices += [(k, auto[k], "automatic captions") for k in originals if same(k)]
+    if base:
         choices += [(k, v, "automatic captions") for k, v in auto.items() if k.lower() in (base, lang.lower())]
     for key, formats, source in choices:
         for f in formats:
