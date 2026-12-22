@@ -119,6 +119,13 @@ class Windows(unittest.TestCase):
             fake_speak("", "hello there " * 4, "en", 0, out)
         self.assertGreater(ff.wav_seconds(out), 2)
 
+    def test_speech_to_text_can_read_audio(self):
+        from faster_whisper import decode_audio
+
+        out = Path(TMP.name) / "heard.wav"
+        fake_speak("", "hello there " * 4, "en", 0, out)
+        self.assertGreater(len(decode_audio(str(out))), 16000)
+
     def test_page_scripts_have_the_right_type(self):
         web = TestClient(main.app, base_url="http://127.0.0.1:8765")
         script_file = next((main.DIST / "assets").glob("*.js")).name
