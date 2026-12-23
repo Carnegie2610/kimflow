@@ -20,7 +20,9 @@ Set-Content $pth "$($pth.BaseName).zip`n.`nLib\site-packages`n..`nimport site"
 
 # Packages. pip comes along because Settings uses it to update the YouTube reader.
 py -3 -m pip install --quiet --no-compile --target "$app\python\Lib\site-packages" pip; Check "pip"
-& "$app\python\python.exe" -m pip install --quiet --no-compile --only-binary :all: --no-warn-script-location -r "$root\requirements.txt"; Check "packages"
+# This one small package is only published as source code, which the small Python cannot build.
+py -3 -m pip wheel --quiet --no-deps --wheel-dir "$root\build\wheels" "proxy_tools==0.1.0"; Check "proxy_tools"
+& "$app\python\python.exe" -m pip install --quiet --no-compile --only-binary :all: --find-links "$root\build\wheels" --no-warn-script-location -r "$root\requirements.txt"; Check "packages"
 
 # Descriptions of every other Google service: 100 MB that KimFlow never reads.
 Get-ChildItem "$app\python\Lib\site-packages\googleapiclient\discovery_cache\documents" -Exclude "youtube.v3.json" | Remove-Item
