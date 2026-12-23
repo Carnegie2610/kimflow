@@ -198,7 +198,7 @@ def _azure(s, name, text, lang, speed, dst):
     dst.write_bytes(result.audio_data)
     fixed = dst.with_suffix(".fixed.wav")  # rewrite the header with the real length
     ff.to_wav(dst, fixed)
-    fixed.replace(dst)
+    db.replace(fixed, dst)
     return found
 
 
@@ -289,7 +289,7 @@ def run(video, progress):
                 times += align(piece, spoken, at, at + length) if spoken else spread(piece, at, at + length)
                 out.writeframes(b"\0\0" * int(48000 * GAP))
                 at += length + int(48000 * GAP) / 48000
-        building.replace(target)
+        db.replace(building, target)
     finally:
         part.unlink(missing_ok=True)
         building.unlink(missing_ok=True)

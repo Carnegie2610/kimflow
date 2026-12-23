@@ -10,9 +10,10 @@ const PROMPTS = [
 
 function Key({ name, label, hint, settings, saveSettings }) {
   const saved = settings[name + '_saved']
+  const [round, setRound] = useState(0) // a new round empties the box once the key is saved
   return (
     <Field label={label} hint={hint}>
-      <span className="key"><Saved type="password" autoComplete="off" value="" placeholder={saved ? 'Saved. Type a new key to replace it.' : 'Paste the key'} onSave={v => saveSettings({ [name]: v })} />
+      <span className="key"><Saved key={round} type="password" autoComplete="off" value="" placeholder={saved ? 'Saved. Type a new key to replace it.' : 'Paste the key'} onSave={async v => { if (await saveSettings({ [name]: v })) setRound(round + 1) }} />
         {saved && <button type="button" onClick={() => saveSettings({ [name]: '-' })}>Remove</button>}</span>
     </Field>
   )
@@ -21,7 +22,10 @@ function Key({ name, label, hint, settings, saveSettings }) {
 export default function Settings({ settings, saveSettings, choices, attempt }) {
   const [channels, setChannels] = useState(null)
   const [connecting, setConnecting] = useState(false)
+  const [reader, setReader] = useState(null)
+  const [updating, setUpdating] = useState(false)
   useEffect(() => { attempt(async () => setChannels(await api('/channels'))) }, [attempt])
+  useEffect(() => { attempt(async () => setReader(await api('/reader'))) }, [attempt])
   const s = settings
   const save = name => value => saveSettings({ [name]: value })
   const num = name => value => saveSettings({ [name]: Number(value) || 0 })
@@ -31,6 +35,12 @@ export default function Settings({ settings, saveSettings, choices, attempt }) {
     const r = await attempt(() => api('/channels/connect', { method: 'POST' }))
     if (r) setChannels(r)
     setConnecting(false)
+  }
+  const update = async () => {
+    setUpdating(true)
+    const r = await attempt(() => api('/reader/update', { method: 'POST' }))
+    if (r) setReader(r)
+    setUpdating(false)
   }
   return (
     <>
@@ -47,7 +57,7 @@ export default function Settings({ settings, saveSettings, choices, attempt }) {
       <section className="card">
         <h3>YouTube channels</h3>
         {channels?.channels.map(c => <p key={c.id} className="line"><b>{c.title}</b><button onClick={() => confirm(`Disconnect ${c.title}?`) && attempt(async () => setChannels(await api('/channels/' + c.id, { method: 'DELETE' })))}>Disconnect</button></p>)}
-        {channels && !channels.client && <p className="note">First upload the client file from Google Cloud. The README explains how to get it, in the part called “Connect YouTube”.</p>}
+        {channels && !channels.client && <p className="note">First upload the client file from Google Cloud. <a href="https://github.com/Carnegie2610/kimflow#connect-youtube" target="_blank" rel="noreferrer">See how to get it</a>.</p>}
         <div className="actions">
           {channels?.client && <button className="primary" disabled={connecting} onClick={connect}>{connecting ? 'Finish signing in, in the other tab…' : 'Connect a channel'}</button>}
           <Upload label={channels?.client ? 'Replace client file' : 'Upload client file'} accept=".json" onFile={file => attempt(async () => setChannels(await api('/channels/client', { method: 'POST', file })))} />
@@ -93,6 +103,12 @@ export default function Settings({ settings, saveSettings, choices, attempt }) {
           <Field label="Subtitles, Short"><select value={s.subtitles_tall} onChange={e => save('subtitles_tall')(e.target.value)}>{SUBTITLES.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></Field>
           <Field label="Quality"><select value={s.quality} onChange={e => num('quality')(e.target.value)}><option value="720">720p</option><option value="1080">1080p</option><option value="2160">4K</option></select></Field>
         </div>
+      </section>
+      <section className="card">
+        <h3>YouTube reader</h3>
+        <p className="muted">YouTube changes often. If KimFlow stops reading links, update this part. The download is small.</p>
+        <div className="actions"><button disabled={updating} onClick={update}>{updating ? 'Updating…' : 'Update the YouTube reader'}</button>
+          {reader && <span className="muted">{reader.updated ? `Version ${reader.version} is ready. Close KimFlow and start it again to use it.` : `Version ${reader.version}`}</span>}</div>
       </section>
       <section className="card">
         <h3>AI models</h3>

@@ -22,8 +22,8 @@ DEFAULTS = {
     "voice_en": "auto",
     "voice_fil": "auto",
     "voice_speed": 0,
-    "library_folder": str(db.ROOT / "library"),
-    "music_folder": str(db.ROOT / "music"),
+    "library_folder": str(db.MEDIA / "library"),
+    "music_folder": str(db.MEDIA / "music"),
     "clip_min": 3.0,
     "clip_max": 6.0,
     "transitions": ["fade", "slideleft", "slideup", "wiperight", "zoomin", "hblur", "circleopen"],
@@ -63,11 +63,24 @@ DEFAULTS = {
 }
 
 
+def check_key(name, key):
+    """Catch a key pasted into the wrong box before it is sent to the wrong company."""
+    if key.startswith("sk-ant-"):
+        raise db.StepError("That is an Anthropic key. KimFlow needs an OpenAI or Gemini key.")
+    if name != "openai_key" and key.startswith("sk-"):
+        raise db.StepError("That looks like an OpenAI key. Paste it into the OpenAI box instead. It was not saved here.")
+    if name == "openai_key" and key.startswith(("AIza", "AQ.")):
+        raise db.StepError("That looks like a Google key. Paste it into the Gemini box instead. It was not saved here.")
+
+
 def load() -> dict:
     saved = db.kv_get("settings", {})
     out = {**DEFAULTS, **saved}
     for group in ("auto", "prompts"):
         out[group] = {**DEFAULTS[group], **saved.get(group, {})}
+    if out["gemini_key"].startswith("sk-"):  # saved in the wrong box by an earlier version
+        out["openai_key"] = out["openai_key"] or out["gemini_key"]
+        out["gemini_key"] = ""
     return out
 
 
@@ -107,10 +120,13 @@ def save(change: dict) -> dict:
             value = ""  # a dash removes it
         if isinstance(value, str) and key not in SECRETS:
             value = value.strip()
+            if key.endswith("_folder"):
+                value = value.strip('"')  # Windows' "Copy as path" adds quotes
             if not value and key != "disclosure":
                 value = DEFAULTS[key]
         elif isinstance(value, str):
             value = value.strip()
+            check_key(key, value)
         if key in ("auto", "prompts"):
             value = {**current[key], **{k: v for k, v in value.items() if k in DEFAULTS[key]}}
         current[key] = value

@@ -2,9 +2,12 @@
 import difflib
 import html
 import json
+import os
 import re
 import shutil
+import subprocess
 import sys
+from importlib import metadata
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -33,20 +36,37 @@ def video_id(url: str) -> str:
 def _options(**extra):
     runtimes = {}
     for name in ("deno", "node"):
-        beside = Path(sys.executable).parent / (name + (".exe" if sys.platform == "win32" else ""))
-        path = str(beside) if beside.exists() else shutil.which(name)
+        python = Path(sys.executable).parent  # the installed Windows app keeps programs in python\Scripts
+        path = shutil.which(name, path=os.pathsep.join([str(python), str(python / "Scripts")])) or shutil.which(name)
         if path:
             runtimes[name] = {"path": path}
     return {"quiet": True, "no_warnings": True, "noplaylist": True, "noprogress": True,
             "js_runtimes": runtimes or None, **extra}
 
 
+def update_reader():
+    """YouTube changes often, and yt-dlp follows with a new version every few weeks."""
+    python = Path(sys.executable)
+    if python.name.lower() == "pythonw.exe":  # with it, the programs that pip starts would show black windows
+        python = python.with_name("python.exe")
+    result = subprocess.run([str(python), "-m", "pip", "install", "--quiet", "--upgrade", "yt-dlp[default]"],
+                            capture_output=True, text=True, encoding="utf-8", errors="replace", **ff.HIDDEN)
+    if result.returncode:
+        raise StepError("The YouTube reader could not be updated. Check your internet connection. " + result.stderr.strip()[-300:])
+    return reader_version()
+
+
+def reader_version():
+    return metadata.version("yt-dlp")
+
+
 def pick_captions(info):
     """The creator's captions in the video's own language first, then YouTube's automatic ones."""
     auto = info.get("automatic_captions") or {}
     manual = {k: v for k, v in (info.get("subtitles") or {}).items() if k != "live_chat"}
-    original = next((k for k in auto if k.endswith("-orig")), None)
-    lang = info.get("language") or (original or "").removesuffix("-orig")
+    # A video with dubbed audio tracks has one "-orig" entry per dub, so the order says nothing.
+    originals = [k for k in auto if k.endswith("-orig")]
+    lang = info.get("language") or (originals[0].removesuffix("-orig") if len(originals) == 1 else "")
     base = lang.split("-")[0].lower()
 
     def same(key):
@@ -54,9 +74,8 @@ def pick_captions(info):
         return other == base or {other, base} <= FILIPINO
 
     choices = [(k, v, "creator captions") for k, v in manual.items() if same(k) or (not base and len(manual) == 1)]
-    if original:
-        choices.append((original, auto[original], "automatic captions"))
-    elif base:
+    choices += [(k, auto[k], "automatic captions") for k in originals if same(k)]
+    if base:
         choices += [(k, v, "automatic captions") for k, v in auto.items() if k.lower() in (base, lang.lower())]
     for key, formats, source in choices:
         for f in formats:
@@ -86,6 +105,7 @@ def clean(segments):
 
 
 def whisper(path, progress):
+    os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     from faster_whisper import WhisperModel
 
     name = settings.load()["whisper_model"]
@@ -191,8 +211,8 @@ def run(video, progress):
                     audio.unlink(missing_ok=True)
         except yt_dlp.utils.DownloadError as e:
             reason = re.sub(r"\x1b\[[0-9;]*m", "", str(e))[:250]
-            raise StepError("YouTube did not let the app read this video. Paste the transcript or upload the audio "
-                            f"instead. ({reason})")
+            raise StepError("YouTube did not let the app read this video. Update the YouTube reader in Settings, paste the "
+                            f"transcript, or upload the audio instead. ({reason})")
     else:
         raise StepError("Add a YouTube link, upload audio, or paste the transcript.")
     progress(90, "Tidying up the text")

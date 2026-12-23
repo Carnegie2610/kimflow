@@ -5,13 +5,14 @@ Run with:  .venv/bin/python -m unittest -v tests.test_kimflow
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-TMP = tempfile.TemporaryDirectory()
+TMP = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # Windows keeps the open database
 os.environ["KIMFLOW_DATA"] = TMP.name + "/data"
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -51,6 +52,11 @@ class Pieces(unittest.TestCase):
         info["subtitles"] = {"en": f("translated")}
         self.assertEqual(transcript.pick_captions(info)[1:], ("auto", "automatic captions"))
         self.assertIsNone(transcript.pick_captions({"language": "tl"}))
+        # Dubbed audio tracks: each dub has its own "-orig" captions, and the first one is not the video's language.
+        dubbed = {"language": "en-US", "automatic_captions": {"ar-orig": f("ar"), "en-orig": f("en"), "en": f("en2")}}
+        self.assertEqual(transcript.pick_captions(dubbed), ("en", "en", "automatic captions"))
+        del dubbed["language"]
+        self.assertIsNone(transcript.pick_captions(dubbed))  # unclear, so listen to the audio instead
         raw = json.dumps({"events": [{"tStartMs": 0, "segs": [{"utf8": "[Music]"}]},
                                      {"tStartMs": 900, "segs": [{"utf8": "Hi &amp; "}, {"utf8": "welcome"}]},
                                      {"tStartMs": 950, "segs": [{"utf8": "\n"}]}]})
@@ -71,6 +77,18 @@ class Pieces(unittest.TestCase):
     def test_short_stops_at_a_sentence(self):
         self.assertEqual(export.short_end([["a.", 0, 90], ["b", 90, 100], ["c.", 100, 180]], 175), 90)
 
+    def test_keys_in_the_wrong_box(self):
+        for change in ({"gemini_key": "sk-proj-x"}, {"azure_key": "sk-x"}, {"openai_key": "AIzaX"}, {"openai_key": "sk-ant-x"}):
+            with self.assertRaises(db.StepError):
+                settings.save(change)
+        before = db.kv_get("settings", {})
+        try:
+            db.kv_set("settings", {"gemini_key": "sk-old"})
+            s = settings.load()
+            self.assertEqual((s["gemini_key"], s["openai_key"]), ("", "sk-old"))
+        finally:
+            db.kv_set("settings", before)
+
     def test_schedule(self):
         meta, soon = {"title": "T", "tags": "a, b,, c"}, datetime.now(timezone.utc) + timedelta(hours=2)
         b = publish.body(meta, {"when": "schedule", "publish_at": soon.isoformat()}, "en")
@@ -79,6 +97,47 @@ class Pieces(unittest.TestCase):
         for bad in ({"when": "schedule", "publish_at": "2020-01-01T00:00:00Z"}, {"when": "schedule"}, {"when": "x"}):
             with self.assertRaises(db.StepError):
                 publish.body(meta, bad, "en")
+
+
+class Windows(unittest.TestCase):
+    """Things that only go wrong on Windows. They must pass everywhere."""
+
+    def test_replace_and_delete_a_file_that_is_playing(self):
+        video = db.create({"title": "x"})
+        old, new = db.folder(video["id"]) / "5_wide.mp4", db.folder(video["id"]) / "new.mp4"
+        old.write_bytes(b"old" * 100), new.write_bytes(b"new")
+        with open(old, "rb"):
+            db.replace(new, old)
+            self.assertEqual(old.read_bytes(), b"new")
+            self.assertFalse(new.exists())
+            db.delete(video["id"])
+        self.assertFalse(old.exists() and old.stat().st_size)
+
+    def test_ffmpeg_overwrites_a_file_that_is_playing(self):
+        out = Path(TMP.name) / "playing.wav"
+        fake_speak("", "hello there", "en", 0, out)
+        with open(out, "rb"):
+            fake_speak("", "hello there " * 4, "en", 0, out)
+        self.assertGreater(ff.wav_seconds(out), 2)
+
+    def test_speech_to_text_can_read_audio(self):
+        from faster_whisper import decode_audio
+
+        out = Path(TMP.name) / "heard.wav"
+        fake_speak("", "hello there " * 4, "en", 0, out)
+        self.assertGreater(len(decode_audio(str(out))), 16000)
+
+    def test_page_scripts_have_the_right_type(self):
+        web = TestClient(main.app, base_url="http://127.0.0.1:8765")
+        script_file = next((main.DIST / "assets").glob("*.js")).name
+        self.assertIn("javascript", web.get("/assets/" + script_file).headers["content-type"])
+
+    def test_copied_path_with_quotes(self):
+        before = settings.load()["music_folder"]
+        try:
+            self.assertEqual(settings.save({"music_folder": '"C:\\My music"'})["music_folder"], "C:\\My music")
+        finally:
+            settings.save({"music_folder": before})
 
 
 class OpenAIOnly(unittest.TestCase):
@@ -186,6 +245,27 @@ class FullRun(unittest.TestCase):
         self.wait(v["id"], "assemble")
         self.assertEqual(web.get(url + "/file/5_preview.mp4").status_code, 200)
         self.assertEqual(web.post(url + "/publish", json={}).status_code, 400)  # export is not approved any more
+
+
+class Window(unittest.TestCase):
+    def test_a_second_start_shows_the_open_window(self):
+        from backend import desktop
+
+        web, seen = TestClient(main.app, base_url="http://127.0.0.1:8765", headers={"X-KimFlow": "1"}), []
+        self.assertEqual(web.post("/api/show").json(), {"shown": False})
+        desktop.show = lambda: seen.append(1)
+        try:
+            self.assertEqual((web.post("/api/show").json(), seen), ({"shown": True}, [1]))
+        finally:
+            desktop.show = None
+
+    def test_closing_stops_ffmpeg(self):
+        code = ("import threading, time\nfrom backend import ff\n"
+                "threading.Thread(target=lambda: print(ff.run(['-re', '-f', 'lavfi', '-i', 'sine', '-t', 60, '-f', 'null', '-'])), daemon=True).start()\n"
+                "while not ff._running: time.sleep(.05)\n"
+                "p = next(iter(ff._running)); ff.stop(); p.wait(5); time.sleep(.3); print('stopped')")
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.stdout.split(), ["stopped"], result.stderr)
 
 
 if __name__ == "__main__":

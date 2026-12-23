@@ -1,14 +1,19 @@
 # KimFlow
 
-Turns one reference link and your own clips into a finished video. It runs on your PC and opens in your browser.
+Turns one reference link and your own clips into a finished video. It runs on your PC.
 
 ## Start it
 
 - **Linux:** open a terminal in this folder and run `bash start.sh`
-- **Windows:** double-click `start.bat`
+- **Windows:** run `KimFlow-Setup.exe`, then open KimFlow from the desktop or the Start menu. It works on 64-bit
+  Windows 10 and 11, and you do not need Python or an administrator password.
 
-The first start downloads what it needs and takes a few minutes. You need Python 3.10 to 3.13.
-KimFlow then opens at http://127.0.0.1:8765. Keep the terminal open while you use it, and press Ctrl+C to stop.
+On Linux you need Python 3.10 to 3.13, and the first start downloads what it needs, which takes a few minutes.
+KimFlow opens in its own window, and closing the window stops it. On Linux the window needs Chrome or Chromium. Without
+one, KimFlow opens in your normal browser. The YouTube sign-in always opens in your normal browser.
+
+**Windows says "Windows protected your PC"?** The installer is not signed with a paid certificate yet, so Windows does
+not know it. Press **More info**, then **Run anyway**. Only do this with an installer you got from this project.
 
 ## Before your first video
 
@@ -16,6 +21,7 @@ KimFlow then opens at http://127.0.0.1:8765. Keep the terminal open while you us
 2. Put clips and images in the `library` folder, with one folder inside it per topic.
 3. Put music you have the rights to in the `music` folder (optional).
 
+On Windows these folders are in `Videos\KimFlow`. The Start menu has a shortcut called **My clips and music**.
 You can point KimFlow at other folders in Settings.
 
 ## The six steps
@@ -51,12 +57,17 @@ While the Google project is in "Testing", Google may sign you out after 7 days. 
 - **Costs:** OpenAI uses your credit. Gemini has a free tier, and Google may use free-tier content to improve its products.
 - **AI voice notice:** KimFlow adds a line to each description saying that the voice is AI-generated. You can change it in Settings.
 - **Edge voices:** they need no key, but they are an unofficial service. Use them for testing, not for your channel.
-- **Your data:** videos, settings and keys are in the `data` folder. Do not share that folder.
-- **YouTube stops working?** Run `.venv/bin/python -m pip install -U "yt-dlp[default,deno]"`, because YouTube changes often.
+- **Your data:** videos, settings and keys are in the `data` folder on Linux, and in `%LOCALAPPDATA%\KimFlow` on Windows.
+  Do not share that folder. Updating or removing KimFlow on Windows keeps it, and keeps your clips.
+- **YouTube stops working?** Open **Settings** and press **Update the YouTube reader**, because YouTube changes often.
+- **Something went wrong?** `kimflow.log`, in the same folder as your data, has the details.
 
 ## For developers
 
 - `backend/steps/` has one file per step, and each step saves its result in `data/videos/<id>/` for the next one.
 - `backend/pipeline.py` runs the steps, `backend/main.py` is the FastAPI server and `frontend/src/` has the React screens.
 - After changing the screens, run `npm install && npm run build` in `frontend`.
+- `packaging/` makes the Windows installer. GitHub builds it and tries it on a real Windows machine for every pull
+  request: open the **Actions** tab, choose a run, and download **KimFlow-Setup**.
+- On Windows you can also run the source code with `start.bat`, which needs Python 3.10 to 3.13.
 - Tests: `.venv/bin/python -m unittest tests.test_kimflow`

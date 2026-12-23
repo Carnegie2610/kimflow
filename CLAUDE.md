@@ -11,7 +11,7 @@ A FastAPI server on `127.0.0.1:8765` serves a React UI. `README.md` is the end-u
 
 ```bash
 bash start.sh                                          # create .venv, install requirements, start the app
-.venv/bin/python run.py                                # start only (KIMFLOW_PORT, KIMFLOW_NO_BROWSER=1)
+.venv/bin/python run.py                                # start only (KIMFLOW_PORT, KIMFLOW_NO_BROWSER=1 for no window)
 .venv/bin/python -m unittest tests.test_kimflow        # all tests; online services are faked, FFmpeg is real
 .venv/bin/python -m unittest tests.test_kimflow.Pieces.test_links   # one test
 cd frontend && npm install && npm run build            # rebuild the UI into frontend/dist
@@ -34,6 +34,11 @@ cd frontend && npm run dev                             # Vite dev server, proxie
   Change videos through `db.update`, which holds the lock.
 - `backend/settings.py` holds `DEFAULTS`, including prompts and model names. `save` ignores unknown keys, so a new
   setting must be added there.
+- `packaging/build.ps1` and `kimflow.iss` make the Windows installer, with its own Python. `.github/workflows/windows.yml`
+  builds it, installs it and runs `packaging/smoke.py` against it. An `installed.txt` beside `run.py` moves the data to
+  `%LOCALAPPDATA%\KimFlow` and the media to `Videos\KimFlow`.
+- `backend/desktop.py` shows the app window: pywebview with WebView2 on Windows, Chrome's app mode on Linux, and the
+  normal browser if neither works. `run.py` serves on a second thread and ends the process when the window closes.
 - `backend/llm.py` tries Gemini first, then OpenAI. `backend/ff.py` wraps the FFmpeg from `imageio-ffmpeg`.
 
 ## Rules
@@ -43,4 +48,6 @@ cd frontend && npm run dev                             # Vite dev server, proxie
 - Never send saved API keys to the UI (`settings.public` blanks them), and never commit `data/`, which holds keys.
 - Never upload to YouTube without an explicit user action.
 - Keep Linux and Windows working: `start.sh` and `start.bat` should stay in step.
+  On Windows an open file cannot be replaced or deleted, so use `db.replace` for files the browser may be playing.
+  The installed app has no console: pass `**ff.HIDDEN` to every subprocess, or a black window appears.
 - Tests must set `KIMFLOW_DATA` to a temporary folder before importing `backend`.
