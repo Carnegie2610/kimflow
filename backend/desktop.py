@@ -65,9 +65,10 @@ def windows(address, wait):
     try:  # small laptops have less room than SIZE
         screen = webview.screens[0]
         width, height = min(SIZE[0], int(screen.width * 0.95)), min(SIZE[1], int(screen.height * 0.88))
+        x, y = screen.x + (screen.width - width) // 2, screen.y + (screen.height - height) // 3  # above the taskbar
     except Exception:
-        width, height = SIZE
-    window = webview.create_window(TITLE, html=page("Starting KimFlow…"), width=width, height=height,
+        (width, height), x, y = SIZE, None, None
+    window = webview.create_window(TITLE, html=page("Starting KimFlow…"), width=width, height=height, x=x, y=y,
                                    min_size=(600, 400), text_select=True, background_color="#F5F4F0")
     window.events.closing += may_close
 
