@@ -1,10 +1,13 @@
 """Step 4: voice length plus chosen folders in, a list of clips (the timeline) out."""
+import json
 import random
 import uuid
+from collections import Counter
 from pathlib import Path
 
-from .. import db, ff, settings
+from .. import db, ff, llm, settings
 from ..db import StepError
+from . import match
 
 VIDEO = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
 IMAGE = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
@@ -73,10 +76,13 @@ def covered(items, overlap):
     return sum(i["seconds"] for i in items) - overlap * max(0, len(items) - 1)
 
 
-def make_item(media, s, rng=random):
-    low, high = float(s["clip_min"]), float(s["clip_max"])
-    low = max(low, 2 * float(s["transition_seconds"]) + 0.5)
-    seconds = rng.uniform(low, max(low, high))
+def shortest(s):
+    return max(float(s["clip_min"]), 2 * float(s["transition_seconds"]) + 0.5)
+
+
+def make_item(media, s, rng=random, seconds=None):
+    if seconds is None:
+        seconds = rng.uniform(shortest(s), max(shortest(s), float(s["clip_max"])))
     item = {**media, "id": uuid.uuid4().hex[:8], "seconds": round(seconds, 2), "start": 0.0,
             "transition": rng.choice(s["transitions"] or ["fade"]), "zoom": rng.choice(["in", "out"])}
     if media["kind"] == "clip":
@@ -94,6 +100,30 @@ def fill(items, media, total, s, rng=random):
             if items and len(bag) > 1 and bag[-1]["path"] == items[-1]["path"]:
                 bag.insert(0, bag.pop())
         items.append(make_item(bag.pop(), s, rng))
+    return items
+
+
+def fill_matched(items, media, pieces, total, s, rng=random):
+    """Like fill, but every clip shows what is being said and changes when the next part of the script starts."""
+    items, overlap, known = list(items), float(s["transition_seconds"]), {m["path"]: m for m in media}
+    used, least = Counter(i["path"] for i in items), 2 * overlap + 0.5
+    while covered(items, overlap) < total:
+        at = sum(i["seconds"] - overlap for i in items)
+        part = match.part_at(pieces, at + least - overlap)
+        need = total - at + 0.1 if part is pieces[-1] else part["end"] - at + overlap
+        last = items[-1]["path"] if items else None
+        fits = [p for p in part["picks"] if p in known and p != last and used[p] < 2]
+        if fits:
+            path = min(fits, key=lambda p: used[p])  # the best one that was used least
+        else:
+            others = [p for p in known if p != last] or list(known)
+            fewest = min(used[p] for p in others)
+            path = rng.choice([p for p in others if used[p] == fewest])
+        item = make_item(known[path], s, rng, max(least, need))
+        if path not in part["picks"]:
+            item["weak_at"] = round(at, 2)  # nothing fitted here, which the page tells the user
+        used[path] += 1
+        items.append(item)
     return items
 
 
@@ -122,15 +152,59 @@ def media_for(video):
 
 
 def run(video, progress):
-    progress(20, "Looking through your clips and images")
     s = settings.load()
-    media, total = media_for(video), needed(video)
-    progress(80, "Picking clips at random")
-    return {"timeline": trim(fill([], media, total, s), total, float(s["transition_seconds"])), "preview_version": 0}
+    progress(2, "Looking through your clips and images")
+    media, total, overlap = media_for(video), needed(video), float(s["transition_seconds"])
+    pieces, note = [], None
+    if (video.get("clip_picking") or s["clip_picking"]) == "match":
+        words = json.loads((db.folder(video["id"]) / "3_words.json").read_text(encoding="utf-8"))
+        # Each clip also runs through the transition into the next one, so the parts are that much shorter.
+        low = shortest(s) - overlap
+        pieces = match.parts(words, total, low, max(low, float(s["clip_max"]) - overlap))
+    if pieces:
+        if llm.available():
+            notes, problem = match.look(media, inside, progress)
+            progress(70, "Choosing clips that fit the words")
+            problem = match.rank(pieces, media, notes) or problem
+            if problem:
+                note = f"The AI could not finish matching, so some clips were chosen by file name only. {problem}"
+        else:
+            match.rank(pieces, media, match.notes_for(media, inside))
+            note = ("No AI key is saved, so clips were matched by file and folder names only. "
+                    "Add a Gemini or OpenAI key in Settings and KimFlow can look at what is in them.")
+        timeline = fill_matched([], media, pieces, total, s)
+    else:
+        progress(80, "Picking clips at random")
+        timeline = fill([], media, total, s)
+    return {"timeline": trim(timeline, total, overlap), "match": pieces, "match_note": note, "preview_version": 0}
+
+
+def suggest(video, at, search="", limit=24):
+    """Files for the moment `at` in the video, best first, for the swap window."""
+    media = media_for(video)
+    notes = match.notes_for(media, inside)
+    known, part = {m["path"]: m for m in media}, match.part_at(video.get("match") or [], at)
+    picks = [p for p in part["picks"] if p in known] if part else []
+    order = picks + (match.by_words(part["text"], media, notes) if part else []) + list(known)
+    wanted = search.lower().split()
+    order = [p for p in dict.fromkeys(order) if all(w in match.about(known[p], notes).lower() for w in wanted)]
+    return {"total": len(order),
+            "files": [{**known[p], "about": notes.get(p, ""), "fits": p in picks} for p in order[:limit]]}
+
+
+def pick(video, path=None, seconds=None):
+    """One timeline item: the chosen file, or a random one."""
+    media = media_for(video)
+    if path is None:
+        return make_item(random.choice(media), settings.load(), seconds=seconds)
+    chosen = next((m for m in media if m["path"] == path), None)
+    if not chosen:
+        raise StepError("That file is not in the chosen folders any more.")
+    return make_item(chosen, settings.load(), seconds=seconds)
 
 
 def edit(video, items):
-    """Save the user's changes. Every value is checked, and gaps at the end are filled with random clips."""
+    """Save the user's changes. Every value is checked, and gaps at the end are filled with new clips."""
     s, clean = settings.load(), []
     overlap = float(s["transition_seconds"])
     for i in items:
@@ -146,5 +220,8 @@ def edit(video, items):
         clean.append({**media, "id": str(i.get("id") or uuid.uuid4().hex[:8])[:16], "seconds": round(seconds, 2),
                       "start": round(start, 2), "zoom": "out" if i.get("zoom") == "out" else "in",
                       "transition": i["transition"] if i.get("transition") in TRANSITIONS else "fade"})
-    total = needed(video)
-    return trim(fill(clean, media_for(video), total, s), total, overlap)
+        if isinstance(i.get("weak_at"), (int, float)):
+            clean[-1]["weak_at"] = i["weak_at"]
+    total, media, pieces = needed(video), media_for(video), video.get("match")
+    items = fill_matched(clean, media, pieces, total, s) if pieces else fill(clean, media, total, s)
+    return trim(items, total, overlap)

@@ -30,7 +30,7 @@ You can point KimFlow at other folders in Settings.
 | 1 Transcript | Reads the captions. If there are none, it listens to the audio on your PC (Whisper) | Paste the transcript or upload the audio |
 | 2 Script | Lists the ideas, then writes a new script in your style and checks for copied phrases | Copy the prompt into any AI chat and paste the answer |
 | 3 Voice | Speaks the script | Choose another voice or upload your own audio |
-| 4 Clips | Picks random clips with transitions. You can swap, reorder, add and remove | Pick again |
+| 4 Clips | Picks clips that fit what is being said, with transitions. You can swap, reorder, add and remove | Swap the clip, or pick again |
 | 5 Export | Makes the horizontal video and the Short, with music and subtitles | Export again |
 | 6 Publish | Title, description, tags, thumbnail and upload | Save the video and upload it in YouTube Studio |
 
@@ -50,6 +50,17 @@ You do this once. It is free.
    Connect again for each extra channel.
 
 While the Google project is in "Testing", Google may sign you out after 7 days. Just connect again.
+
+## How clips are matched
+
+The first time KimFlow uses a clip or image, it sends one small picture of it (four moments, for a clip) and its file name
+to your AI service, and saves a one-line description on your PC. The clip itself is never sent for this. After that, only the script and
+the descriptions are sent for each video. KimFlow looks at up to 240 new files per video, and at the rest next time.
+
+- Without an AI key, or when the service does not answer, KimFlow compares the script with file and folder names. Names
+  like `farmer picking mangoes.mp4` help a lot then.
+- **No good match in these folders** next to a clip means nothing fitted that sentence. Add a clip about it, or swap it.
+- Choose **Random** under "How to pick" to send nothing and pick like before.
 
 ## Good to know
 

@@ -17,7 +17,7 @@ os.environ["KIMFLOW_DATA"] = TMP.name + "/data"
 from fastapi.testclient import TestClient  # noqa: E402
 
 from backend import db, ff, llm, main, settings  # noqa: E402
-from backend.steps import assemble, export, publish, script, transcript, voice  # noqa: E402
+from backend.steps import assemble, export, match, publish, script, transcript, voice  # noqa: E402
 
 SOURCE = ("Bees are small but they do a huge job for farms all over the world. In 1990 a farmer counted 500 hives "
           "near his house. Without bees many fruits would simply never grow at all.")
@@ -25,7 +25,16 @@ STORY = ("What if breakfast vanished tomorrow? Tiny workers keep it on your tabl
          "beside a single farm. I think that is amazing. Look after them, and they will look after you.")
 
 
-def fake_ask(prompt, light=False):
+looked = []  # the pictures the pretend AI was shown
+
+
+def fake_ask(prompt, light=False, images=()):
+    if images:
+        looked.append(images)
+        return json.dumps({str(n): "bees on a flower" for n in range(1, len(images) + 1)}), "fake"
+    if "<library>" in prompt:
+        photo = next(line.split(".")[0] for line in prompt.splitlines() if "photo" in line)
+        return json.dumps({"1": [int(photo), 999, "x"]}), "fake"
     if "JSON object" in prompt:
         return 'Sure: {"title":"Tiny workers","description":"About bees","tags":["bees","farm"],"thumbnail_text":"No more fruit?"}', "fake"
     return ("- bees matter" if "bullet points" in prompt else "**Script:**\n\n" + STORY), "fake"
@@ -75,6 +84,55 @@ class Pieces(unittest.TestCase):
 
     def test_short_stops_at_a_sentence(self):
         self.assertEqual(export.short_end([["a.", 0, 90], ["b", 90, 100], ["c.", 100, 180]], 175), 90)
+
+    def test_parts_of_the_script(self):
+        words = voice.spread(STORY + " Bye.", 0, 20)
+        pieces = match.parts(words, 20.6, 2.5, 5.5)
+        self.assertEqual(" ".join(p["text"] for p in pieces), STORY + " Bye.")
+        self.assertEqual((pieces[0]["start"], pieces[-1]["end"]), (0, 20.6))
+        for a, b in zip(pieces, pieces[1:]):
+            self.assertEqual(a["end"], b["start"])
+        self.assertTrue(all(2 < p["end"] - p["start"] < 8 for p in pieces), pieces)
+        self.assertEqual(match.parts([], 5, 3, 6), [])
+
+    def test_matching_follows_the_words(self):
+        s = {**settings.DEFAULTS, "transition_seconds": 0.5}
+        media = [{"path": f"{n}.mp4", "kind": "clip", "clip_seconds": 30} for n in ("money", "beach", "farm")]
+        pieces = [{"start": 0, "end": 4, "text": "Save your money.", "picks": ["money.mp4"]},
+                  {"start": 4, "end": 9, "text": "Go to the beach.", "picks": ["beach.mp4"]},
+                  {"start": 9, "end": 13, "text": "Quantum physics.", "picks": []}]
+        items = assemble.fill_matched([], media, pieces, 13, s)
+        self.assertEqual([i["path"] for i in items], ["money.mp4", "beach.mp4", "farm.mp4"])
+        self.assertEqual([i["seconds"] for i in items[:2]], [4.5, 5.5])  # each runs through its transition
+        self.assertEqual([i.get("weak_at") for i in items], [None, None, 9])
+        # A short clip is followed by another one, and the next part still starts on time.
+        media[0]["clip_seconds"] = 2.5
+        items = assemble.fill_matched([], media, pieces, 13, s)
+        starts = [sum(x["seconds"] - 0.5 for x in items[:n]) for n in range(len(items))]
+        self.assertEqual(starts[2], 4)
+        self.assertEqual(items[2]["path"] if items[1]["path"] != "beach.mp4" else "beach.mp4", "beach.mp4")
+
+    def test_matching_by_name(self):
+        media = [{"path": p} for p in ("nature/beach.mp4", "work/farmer picking mangoes.mp4")]
+        self.assertEqual(match.by_words("Farmers wake up early", media, {}), ["work/farmer picking mangoes.mp4"])
+        self.assertEqual(match.by_words("Nothing here", media, {"nature/beach.mp4": "waves"}), [])
+
+    def test_pictures_reach_both_services(self):
+        class Answer:
+            status_code = 200
+
+            def json(self):
+                return {"candidates": [{"content": {"parts": [{"text": "hi"}]}}], "choices": [{"message": {"content": "hi"}}]}
+
+        sent, real = [], llm.httpx.post
+        llm.httpx.post = lambda url, **k: sent.append(k["json"]) or Answer()
+        try:
+            llm._gemini(settings.DEFAULTS, "m", "look", [b"a", b"b"])
+            llm._openai(settings.DEFAULTS, "look", [b"a", b"b"])
+        finally:
+            llm.httpx.post = real
+        self.assertEqual([p.get("text") for p in sent[0]["contents"][0]["parts"]], [None, None, "look"])
+        self.assertEqual(sent[1]["messages"][0]["content"][0]["image_url"]["url"], "data:image/jpeg;base64,YQ==")
 
     def test_keys_in_the_wrong_box(self):
         for change in ({"gemini_key": "sk-proj-x"}, {"azure_key": "sk-x"}, {"openai_key": "AIzaX"}, {"openai_key": "sk-ant-x"}):
@@ -231,6 +289,31 @@ class FullRun(unittest.TestCase):
             self.assertAlmostEqual(int(frames), info["seconds"] * 30, delta=3)
         self.assertIn("-->", web.get(url + "/file/5_wide.srt").text)
         self.assertEqual(web.get(url + "/file/6_thumbnail_short.jpg").status_code, 200)
+
+        # Every file was shown to the AI once, and the first part got the clip it chose.
+        self.assertEqual([len(x) for x in looked], [4])
+        self.assertTrue(all(x[:2] == b"\xff\xd8" and len(x) < 90_000 for x in looked[0]))
+        self.assertEqual(v["timeline"][0]["path"], "farm/photo.png")
+        self.assertIsNone(v["match_note"])
+        self.assertEqual(web.get(url + "/file/3_words.json").json()[0][0], "What")
+        found = web.get(url + "/suggest", params={"at": 0.5}).json()
+        self.assertEqual((found["total"], found["files"][0]["path"], found["files"][0]["fits"]), (4, "farm/photo.png", True))
+        self.assertEqual(web.get(url + "/suggest", params={"search": "clip 1"}).json()["total"], 1)
+        one = web.post("/api/library/pick", json={"id": v["id"], "path": "farm/photo.png", "seconds": 4.2}).json()
+        self.assertEqual((one["path"], one["seconds"]), ("farm/photo.png", 4.2))
+        self.assertEqual(web.post("/api/library/pick", json={"id": v["id"], "path": "../secret.png"}).status_code, 400)
+
+        # When the AI does not answer, the step still works and says so.
+        def broken(*_, **__):
+            raise db.StepError("quota used up")
+
+        llm.ask = broken
+        try:
+            timeline = assemble.run(v, lambda *_: None)
+        finally:
+            llm.ask = fake_ask
+        self.assertIn("quota used up", timeline["match_note"])
+        self.assertGreaterEqual(assemble.covered(timeline["timeline"], overlap), v["voice_seconds"])
 
         # Editing the timeline: too-long values are limited, gaps are filled, later steps start over.
         items = v["timeline"][:1]
