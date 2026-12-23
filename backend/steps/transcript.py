@@ -46,7 +46,10 @@ def _options(**extra):
 
 def update_reader():
     """YouTube changes often, and yt-dlp follows with a new version every few weeks."""
-    result = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--upgrade", "yt-dlp[default]"],
+    python = Path(sys.executable)
+    if python.name.lower() == "pythonw.exe":  # with it, the programs that pip starts would show black windows
+        python = python.with_name("python.exe")
+    result = subprocess.run([str(python), "-m", "pip", "install", "--quiet", "--upgrade", "yt-dlp[default]"],
                             capture_output=True, text=True, encoding="utf-8", errors="replace", **ff.HIDDEN)
     if result.returncode:
         raise StepError("The YouTube reader could not be updated. Check your internet connection. " + result.stderr.strip()[-300:])
