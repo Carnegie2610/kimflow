@@ -47,7 +47,7 @@ def _options(**extra):
 def update_reader():
     """YouTube changes often, and yt-dlp follows with a new version every few weeks."""
     result = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--upgrade", "yt-dlp[default]"],
-                            capture_output=True, text=True, encoding="utf-8", errors="replace")
+                            capture_output=True, text=True, encoding="utf-8", errors="replace", **ff.HIDDEN)
     if result.returncode:
         raise StepError("The YouTube reader could not be updated. Check your internet connection. " + result.stderr.strip()[-300:])
     return reader_version()

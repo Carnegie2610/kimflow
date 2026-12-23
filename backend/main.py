@@ -9,7 +9,7 @@ from fastapi import Body, FastAPI, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import db, ff, pipeline, settings
+from . import db, desktop, ff, pipeline, settings
 from .db import StepError
 from .steps import assemble, export, publish, script, thumbnail, transcript, voice
 
@@ -68,6 +68,14 @@ def put_settings(change: dict = Body()):
 @app.get("/api/choices")
 def choices():
     return {"voices": voice.VOICES, "engines": voice.ENGINES, "transitions": assemble.TRANSITIONS}
+
+
+@app.post("/api/show")
+def show_window():
+    """A second start of KimFlow asks the first one to come to the front."""
+    if desktop.show:
+        desktop.show()
+    return {"shown": bool(desktop.show)}
 
 
 @app.get("/api/reader")

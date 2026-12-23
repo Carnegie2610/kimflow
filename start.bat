@@ -22,8 +22,8 @@ fc /b requirements.txt .venv\installed.txt >nul 2>&1 && goto run
 copy /y requirements.txt .venv\installed.txt >nul
 
 :run
-.venv\Scripts\python -X utf8 run.py
-exit /b %errorlevel%
+start "" .venv\Scripts\pythonw.exe -X utf8 run.py
+exit /b 0
 
 :failed
 echo.

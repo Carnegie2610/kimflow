@@ -1,13 +1,17 @@
 """Uses a running KimFlow like a person would: real voice, real speech-to-text, two real videos, and the page itself.
 
 Run with:  python packaging/smoke.py http://127.0.0.1:8765 <media folder> <ffmpeg> <folder for screenshots>
-Needs Playwright and Microsoft Edge. No AI key is used, and nothing is uploaded.
+Start KimFlow with KIMFLOW_DEBUG_PORT=9222 first, so that this can use its window. Needs Playwright and Pillow. No AI key is used, and nothing is uploaded.
 """
+import base64
+import ctypes
 import difflib
+import io
 import json
 import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 import uuid
@@ -49,7 +53,93 @@ def wait(video_id, step, minutes=10):
     raise SystemExit(step + " took too long")
 
 
+def top_windows():
+    """(handle, class, title) of every visible window."""
+    user, found = ctypes.windll.user32, []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    def each(handle, _):
+        if user.IsWindowVisible(ctypes.c_void_p(handle)):
+            kind, title = ctypes.create_unicode_buffer(200), ctypes.create_unicode_buffer(200)
+            user.GetClassNameW(ctypes.c_void_p(handle), kind, 200)
+            user.GetWindowTextW(ctypes.c_void_p(handle), title, 200)
+            found.append((handle, kind.value, title.value))
+        return True
+
+    user.EnumWindows(each, None)
+    return found
+
+
+def consoles():
+    return {w for w in top_windows() if w[1] in ("ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS")}
+
+
+def kimflow_window():
+    return next((h for h, kind, title in top_windows() if title == "KimFlow" and kind.startswith("WindowsForms")), None)
+
+
+def message_box():
+    return next((h for h, kind, title in top_windows() if title == "KimFlow" and kind == "#32770"), None)
+
+
+def until(check, what, seconds=20):
+    for _ in range(seconds * 5):
+        if value := check():
+            return value
+        time.sleep(0.2)
+    raise SystemExit("Waited too long for: " + what)
+
+
+def post(handle, message, value=0):
+    ctypes.windll.user32.PostMessageW(ctypes.c_void_p(handle), message, ctypes.c_void_p(value), None)
+
+
+def picture(name):
+    """The whole desktop, also printed small into the log."""
+    from PIL import ImageGrab
+
+    shot = ImageGrab.grab()
+    shot.save(SHOTS / f"{name}.png")
+    small = io.BytesIO()
+    shot.convert("RGB").resize((900, 900 * shot.height // shot.width)).save(small, "JPEG", quality=45)
+    print(f"PICTURE {name} {base64.b64encode(small.getvalue()).decode()}", flush=True)
+
+
+def close_window(url):
+    """Closing while KimFlow is working asks first. After that, nothing may keep running."""
+    call("POST", url + "/run/export")
+    until(lambda: call("GET", url)["steps"]["export"]["progress"] > 5, "the export to start")
+    post(kimflow_window(), 0x10)  # WM_CLOSE
+    box = until(message_box, "the question before closing")
+    picture("closing")
+    post(box, 0x111, 7)  # No
+    until(lambda: not message_box(), "the question to go away")
+    time.sleep(1)
+    assert kimflow_window() and call("GET", url)["steps"]["export"]["status"] == "running", "No must keep KimFlow open"
+    post(kimflow_window(), 0x10)
+    post(until(message_box, "the question before closing"), 0x111, 6)  # Yes
+
+    def left():
+        names = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | Where-Object { "
+                                "$_.ExecutablePath -like '*\\Programs\\KimFlow\\*' -or $_.CommandLine -like '*\\KimFlow\\window*' } "
+                                "| ForEach-Object Name"], capture_output=True, text=True).stdout.split()
+        return names
+    for _ in range(15):
+        if not left():
+            print("ok  closing the window stops everything", flush=True)
+            return
+        time.sleep(1)
+    raise SystemExit(f"Still running after closing: {left()}")
+
+
 def main():
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    before, black, done = consoles(), set(), threading.Event()
+
+    def watch():
+        while not done.wait(0.03):
+            black.update(consoles() - before)
+    threading.Thread(target=watch, daemon=True).start()
     folder = MEDIA / "library" / "Mga hayop ñ ünï"  # spaces and accents, like real folders
     folder.mkdir(parents=True, exist_ok=True)
     (MEDIA / "music").mkdir(parents=True, exist_ok=True)
@@ -75,10 +165,11 @@ def main():
 
     from playwright.sync_api import sync_playwright
 
-    SHOTS.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
-        browser = p.chromium.launch(channel="msedge")
-        page = browser.new_page(viewport={"width": 1300, "height": 900})
+        browser = p.chromium.connect_over_cdp("http://127.0.0.1:9222")
+        page = browser.contexts[0].pages[0]
+        assert page.url.startswith(ADDRESS), page.url
+        picture("start")
         problems = []
         page.on("pageerror", lambda e: problems.append(str(e)))
         page.goto(f"{ADDRESS}/#video/{video['id']}")
@@ -88,17 +179,15 @@ def main():
         player.evaluate("v => { v.muted = true; return v.play() }")
         page.wait_for_timeout(1500)
         assert player.evaluate("v => v.currentTime") > 0.3, "the finished video does not play"
-        page.screenshot(path=SHOTS / "export.png")
+        picture("export")
         # Make it again while the browser has the old file open.
         call("POST", url + "/run/export")
         wait(video["id"], "export")
         page.goto(f"{ADDRESS}/#settings")
         page.get_by_role("button", name="Update the YouTube reader").click()
         page.get_by_text("is ready. Close KimFlow").wait_for(timeout=120_000)
-        page.screenshot(path=SHOTS / "settings.png", full_page=True)
         assert not problems, problems
-        browser.close()
-    print("ok  the page in Microsoft Edge", flush=True)
+    print("ok  the page in the KimFlow window", flush=True)
 
     voice = SHOTS / "voice.wav"
     with urllib.request.urlopen(f"{ADDRESS}/api{url}/file/3_voice.wav") as r:
@@ -111,6 +200,11 @@ def main():
     same = difflib.SequenceMatcher(None, words(SCRIPT), words(heard["transcript"])).ratio()
     assert heard["transcript_source"] == "speech-to-text on your PC" and same > 0.8, heard["transcript"]
     print(f"ok  speech-to-text understood {same:.0%}", flush=True)
+
+    close_window(url)
+    done.set()
+    assert not black, f"black windows appeared: {black}"
+    print("ok  no black windows", flush=True)
 
 
 if __name__ == "__main__":

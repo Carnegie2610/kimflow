@@ -5,6 +5,7 @@ Run with:  .venv/bin/python -m unittest -v tests.test_kimflow
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -244,6 +245,27 @@ class FullRun(unittest.TestCase):
         self.wait(v["id"], "assemble")
         self.assertEqual(web.get(url + "/file/5_preview.mp4").status_code, 200)
         self.assertEqual(web.post(url + "/publish", json={}).status_code, 400)  # export is not approved any more
+
+
+class Window(unittest.TestCase):
+    def test_a_second_start_shows_the_open_window(self):
+        from backend import desktop
+
+        web, seen = TestClient(main.app, base_url="http://127.0.0.1:8765", headers={"X-KimFlow": "1"}), []
+        self.assertEqual(web.post("/api/show").json(), {"shown": False})
+        desktop.show = lambda: seen.append(1)
+        try:
+            self.assertEqual((web.post("/api/show").json(), seen), ({"shown": True}, [1]))
+        finally:
+            desktop.show = None
+
+    def test_closing_stops_ffmpeg(self):
+        code = ("import threading, time\nfrom backend import ff\n"
+                "threading.Thread(target=lambda: print(ff.run(['-re', '-f', 'lavfi', '-i', 'sine', '-t', 60, '-f', 'null', '-'])), daemon=True).start()\n"
+                "while not ff._running: time.sleep(.05)\n"
+                "p = next(iter(ff._running)); ff.stop(); p.wait(5); time.sleep(.3); print('stopped')")
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.stdout.split(), ["stopped"], result.stderr)
 
 
 if __name__ == "__main__":

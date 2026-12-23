@@ -1,6 +1,6 @@
 # KimFlow
 
-Turns one reference link and your own clips into a finished video. It runs on your PC and opens in your browser.
+Turns one reference link and your own clips into a finished video. It runs on your PC.
 
 ## Start it
 
@@ -9,7 +9,8 @@ Turns one reference link and your own clips into a finished video. It runs on yo
   Windows 10 and 11, and you do not need Python or an administrator password.
 
 On Linux you need Python 3.10 to 3.13, and the first start downloads what it needs, which takes a few minutes.
-KimFlow opens at http://127.0.0.1:8765. Keep its window open while you use it, and close the window to stop.
+KimFlow opens in its own window, and closing the window stops it. On Linux the window needs Chrome or Chromium. Without
+one, KimFlow opens in your normal browser. The YouTube sign-in always opens in your normal browser.
 
 **Windows says "Windows protected your PC"?** The installer is not signed with a paid certificate yet, so Windows does
 not know it. Press **More info**, then **Run anyway**. Only do this with an installer you got from this project.

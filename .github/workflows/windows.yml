@@ -78,26 +78,30 @@ jobs:
         run: |
           & "$env:APP\python\python.exe" -X utf8 packaging\check_dlls.py
           if ($LASTEXITCODE) { exit 1 }
-      - name: Start it, make two videos, and use the page in Edge
+      - name: Use KimFlow in its own window, make two videos, and close it
         shell: pwsh
         env:
           PYTHONUTF8: "1"
+          KIMFLOW_DEBUG_PORT: "9222"
         run: |
-          python -m pip install --quiet playwright
-          $env:KIMFLOW_NO_BROWSER = "1"
-          Start-Process "$env:APP\python\python.exe" -ArgumentList "-X utf8 `"$env:APP\run.py`"" -RedirectStandardOutput app.log -RedirectStandardError app-errors.log
-          foreach ($i in 1..60) { Start-Sleep 2; try { Invoke-RestMethod http://127.0.0.1:8765/api/settings | Out-Null; "Started after about $($i * 2) s"; break } catch {} }
+          python -m pip install --quiet playwright pillow
+          $shell = New-Object -ComObject WScript.Shell
+          $link = $shell.CreateShortcut("$env:USERPROFILE\Desktop\KimFlow.lnk")
+          "The shortcut runs: $($link.TargetPath) $($link.Arguments)"
+          Start-Process $link.TargetPath -ArgumentList $link.Arguments -WorkingDirectory $link.WorkingDirectory
+          foreach ($i in 1..60) { Start-Sleep 1; try { Invoke-RestMethod http://127.0.0.1:9222/json | Where-Object url -like "http://127.0.0.1:8765*" | ForEach-Object { "The window opened after about $i s"; $open = 1 }; if ($open) { break } } catch {} }
+          # A second start must bring the first window to the front and end.
+          $second = Start-Process $link.TargetPath -ArgumentList $link.Arguments -PassThru
+          if (-not $second.WaitForExit(15000)) { "The second start did not end"; $failed = 1 }
           $ffmpeg = (Get-ChildItem "$env:APP\python\Lib\site-packages\imageio_ffmpeg\binaries\ffmpeg*.exe").FullName
           python packaging\smoke.py http://127.0.0.1:8765 "$env:MEDIA" "$ffmpeg" shots
-          $failed = $LASTEXITCODE
-          & "$env:APP\python\python.exe" -X utf8 "$env:APP\run.py"  # a second start must notice the first one
           if ($LASTEXITCODE) { $failed = 1 }
-          Get-Content app.log, app-errors.log, "$env:LOCALAPPDATA\KimFlow\kimflow.log"
-          exit $failed
+          Get-Content "$env:LOCALAPPDATA\KimFlow\kimflow.log"
+          if ($failed) { Get-Process python*, msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Id, Path; exit 1 }
       - name: Update over the top, then uninstall
         shell: pwsh
         run: |
-          Get-Process python -ErrorAction SilentlyContinue | Where-Object Path -like "$env:APP*" | Stop-Process -Force
+          Get-Process python, pythonw -ErrorAction SilentlyContinue | Where-Object Path -like "$env:APP*" | Stop-Process -Force
           Start-Sleep 2
           $p = Start-Process dist\KimFlow-Setup.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES" -Wait -PassThru
           if ($p.ExitCode) { throw "the update failed" }

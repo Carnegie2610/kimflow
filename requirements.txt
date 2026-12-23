@@ -13,3 +13,4 @@ azure-cognitiveservices-speech>=1.40
 pillow>=10
 google-api-python-client>=2.100
 google-auth-oauthlib>=1.2
+pywebview>=6.2; sys_platform == "win32"

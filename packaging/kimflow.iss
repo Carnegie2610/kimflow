@@ -38,13 +38,13 @@ Name: "{%USERPROFILE}\Videos\KimFlow\music"; Flags: uninsneveruninstall
 Name: desktopicon; Description: "Put KimFlow on the desktop"
 
 [Icons]
-Name: "{userprograms}\KimFlow\KimFlow"; Filename: "{app}\python\python.exe"; Parameters: "-X utf8 ""{app}\run.py"""; WorkingDir: "{app}"; IconFilename: "{app}\kimflow.ico"
+Name: "{userprograms}\KimFlow\KimFlow"; Filename: "{app}\python\pythonw.exe"; Parameters: "-X utf8 ""{app}\run.py"""; WorkingDir: "{app}"; IconFilename: "{app}\kimflow.ico"; AppUserModelID: "KimFlow"
 Name: "{userprograms}\KimFlow\My clips and music"; Filename: "{%USERPROFILE}\Videos\KimFlow"
-Name: "{userdesktop}\KimFlow"; Filename: "{app}\python\python.exe"; Parameters: "-X utf8 ""{app}\run.py"""; WorkingDir: "{app}"; IconFilename: "{app}\kimflow.ico"; Tasks: desktopicon
+Name: "{userdesktop}\KimFlow"; Filename: "{app}\python\pythonw.exe"; Parameters: "-X utf8 ""{app}\run.py"""; WorkingDir: "{app}"; IconFilename: "{app}\kimflow.ico"; AppUserModelID: "KimFlow"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\python\python.exe"; Parameters: "-m compileall -q ""{app}\python\Lib"" ""{app}\backend"""; StatusMsg: "Preparing KimFlow for a faster start..."; Flags: runhidden
-Filename: "{app}\python\python.exe"; Parameters: "-X utf8 ""{app}\run.py"""; WorkingDir: "{app}"; Description: "Start KimFlow"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\python\pythonw.exe"; Parameters: "-X utf8 ""{app}\run.py"""; WorkingDir: "{app}"; Description: "Start KimFlow"; Flags: postinstall nowait skipifsilent
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
