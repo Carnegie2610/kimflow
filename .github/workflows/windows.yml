@@ -89,7 +89,7 @@ jobs:
           $link = $shell.CreateShortcut("$env:USERPROFILE\Desktop\KimFlow.lnk")
           "The shortcut runs: $($link.TargetPath) $($link.Arguments)"
           Start-Process $link.TargetPath -ArgumentList $link.Arguments -WorkingDirectory $link.WorkingDirectory
-          foreach ($i in 1..60) { Start-Sleep 1; try { Invoke-RestMethod http://127.0.0.1:9222/json | Where-Object url -like "http://127.0.0.1:8765*" | ForEach-Object { "The window opened after about $i s"; $open = 1 }; if ($open) { break } } catch {} }
+          foreach ($i in 1..60) { Start-Sleep 1; try { if ((Invoke-WebRequest http://127.0.0.1:9222/json).Content -match "127.0.0.1:8765") { "The window opened after about $i s"; break } } catch {} }
           # A second start must bring the first window to the front and end.
           $second = Start-Process $link.TargetPath -ArgumentList $link.Arguments -PassThru
           if (-not $second.WaitForExit(15000)) { "The second start did not end"; $failed = 1 }

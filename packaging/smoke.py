@@ -122,7 +122,7 @@ def close_window(url):
     def left():
         names = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | Where-Object { "
                                 "$_.ExecutablePath -like '*\\Programs\\KimFlow\\*' -or $_.CommandLine -like '*\\KimFlow\\window*' } "
-                                "| ForEach-Object Name"], capture_output=True, text=True).stdout.split()
+                                "| Where-Object ProcessId -ne $PID | ForEach-Object Name"], capture_output=True, text=True).stdout.split()
         return names
     for _ in range(15):
         if not left():
@@ -170,6 +170,11 @@ def main():
         page = browser.contexts[0].pages[0]
         assert page.url.startswith(ADDRESS), page.url
         picture("start")
+        box = (ctypes.c_long * 4)()
+        ctypes.windll.user32.GetWindowRect(ctypes.c_void_p(kimflow_window()), box)
+        wide, high = (ctypes.windll.user32.GetSystemMetrics(i) for i in (0, 1))
+        print(f"window {list(box)} on a {wide}x{high} screen", flush=True)
+        assert box[0] >= 0 and box[1] >= 0 and box[2] <= wide and box[3] <= high, "the window does not fit on the screen"
         problems = []
         page.on("pageerror", lambda e: problems.append(str(e)))
         page.goto(f"{ADDRESS}/#video/{video['id']}")

@@ -62,8 +62,13 @@ def windows(address, wait):
     webview.settings["ALLOW_DOWNLOADS"] = True
     if os.environ.get("KIMFLOW_DEBUG_PORT"):  # lets packaging/smoke.py use the real window
         webview.settings["REMOTE_DEBUGGING_PORT"] = int(os.environ["KIMFLOW_DEBUG_PORT"])
-    window = webview.create_window(TITLE, html=page("Starting KimFlow…"), width=SIZE[0], height=SIZE[1],
-                                   min_size=(760, 500), text_select=True, background_color="#F5F4F0")
+    try:  # small laptops have less room than SIZE
+        screen = webview.screens[0]
+        width, height = min(SIZE[0], int(screen.width * 0.95)), min(SIZE[1], int(screen.height * 0.88))
+    except Exception:
+        width, height = SIZE
+    window = webview.create_window(TITLE, html=page("Starting KimFlow…"), width=width, height=height,
+                                   min_size=(600, 400), text_select=True, background_color="#F5F4F0")
     window.events.closing += may_close
 
     def front():
