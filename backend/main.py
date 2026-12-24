@@ -1,4 +1,5 @@
 """The local web server. It only listens on this computer."""
+import logging
 import mimetypes
 import re
 from contextlib import asynccontextmanager
@@ -25,7 +26,10 @@ OPTIONS = {"title", "url", "angle", "script_language", "voice", "voice_speed", "
 @asynccontextmanager
 async def lifespan(_):
     for name in ("library", "music"):
-        (db.MEDIA / name).mkdir(parents=True, exist_ok=True)
+        try:
+            (db.MEDIA / name).mkdir(parents=True, exist_ok=True)
+        except OSError as e:  # the Clips step tells the user when the folder is missing
+            logging.getLogger("kimflow").warning("Could not create the %s folder: %s", name, e)
     pipeline.recover()
     yield
 

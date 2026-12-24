@@ -66,13 +66,16 @@ jobs:
       - name: Install
         shell: pwsh
         run: |
+          # Like a PC where Windows protects the Videos folder. The installer must not need it.
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\Videos" | Out-Null
+          icacls "$env:USERPROFILE\Videos" /deny "${env:USERNAME}:(OI)(CI)(WD,AD)"
           $p = Start-Process dist\KimFlow-Setup.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /LOG=install.log" -Wait -PassThru
           if ($p.ExitCode) { Get-Content install.log -Tail 50; exit 1 }
           $app = "$env:LOCALAPPDATA\Programs\KimFlow"
           "Installed size: {0:N0} MB" -f ((Get-ChildItem $app -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
           if (-not (Test-Path "$env:USERPROFILE\Desktop\KimFlow.lnk")) { throw "no desktop shortcut" }
           "APP=$app" >> $env:GITHUB_ENV
-          "MEDIA=$env:USERPROFILE\Videos\KimFlow" >> $env:GITHUB_ENV
+          "MEDIA=$env:USERPROFILE\KimFlow" >> $env:GITHUB_ENV
       - name: Microsoft's C++ files come from the app, not from this machine
         shell: pwsh
         run: |
@@ -103,8 +106,16 @@ jobs:
         run: |
           Get-Process python, pythonw -ErrorAction SilentlyContinue | Where-Object Path -like "$env:APP*" | Stop-Process -Force
           Start-Sleep 2
+          # This time the desktop is protected, and there are clips in Videos from an earlier version.
+          icacls "$env:USERPROFILE\Videos" /remove:d "$env:USERNAME"
+          New-Item -ItemType Directory "$env:USERPROFILE\Videos\KimFlow\library" | Out-Null
+          Remove-Item "$env:USERPROFILE\Desktop\KimFlow.lnk"
+          icacls "$env:USERPROFILE\Desktop" /deny "${env:USERNAME}:(WD,AD)"
           $p = Start-Process dist\KimFlow-Setup.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES" -Wait -PassThru
+          icacls "$env:USERPROFILE\Desktop" /remove:d "$env:USERNAME"
           if ($p.ExitCode) { throw "the update failed" }
+          $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:APPDATA\Microsoft\Windows\Start Menu\Programs\KimFlow\My clips and music.lnk")
+          if ($link.TargetPath -ne "$env:USERPROFILE\Videos\KimFlow") { throw "the clips shortcut leads to $($link.TargetPath)" }
           & "$env:APP\python\python.exe" -c "import yt_dlp, backend.main"
           if ($LASTEXITCODE) { throw "KimFlow is broken after the update" }
           Start-Process "$env:APP\unins000.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES" -Wait
@@ -117,3 +128,33 @@ jobs:
         with:
           name: screenshots
           path: shots/*.png
+
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - shell: pwsh
+        run: |
+          Set-MpPreference -DisableRealtimeMonitoring $false
+          Set-MpPreference -EnableControlledFolderAccess Enabled
+          Start-Sleep 10
+          Get-MpComputerStatus | Format-List AMRunningMode, RealTimeProtectionEnabled, AntivirusEnabled
+          Get-MpPreference | Format-List EnableControlledFolderAccess, DisableRealtimeMonitoring
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\Videos" | Out-Null
+          @"
+          [Setup]
+          AppName=Probe
+          AppVersion=1
+          DefaultDirName={localappdata}\Probe
+          PrivilegesRequired=lowest
+          OutputDir=.
+          OutputBaseFilename=probe
+          [Dirs]
+          Name: "{%USERPROFILE}\Videos\Probe\library"
+          "@ | Set-Content probe.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q probe.iss
+          $p = Start-Process .\probe.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /LOG=probe.log" -Wait -PassThru
+          "exit $($p.ExitCode)"
+          Get-Content probe.log
+          Get-WinEvent -FilterHashtable @{LogName="Microsoft-Windows-Windows Defender/Operational"; Id=1123,1127} -MaxEvents 5 -ErrorAction SilentlyContinue | Format-List Id, Message

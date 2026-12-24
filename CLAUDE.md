@@ -36,7 +36,8 @@ cd frontend && npm run dev                             # Vite dev server, proxie
   setting must be added there.
 - `packaging/build.ps1` and `kimflow.iss` make the Windows installer, with its own Python. `.github/workflows/windows.yml`
   builds it, installs it and runs `packaging/smoke.py` against it. An `installed.txt` beside `run.py` moves the data to
-  `%LOCALAPPDATA%\KimFlow` and the media to `Videos\KimFlow`.
+  `%LOCALAPPDATA%\KimFlow` and the media to `%USERPROFILE%\KimFlow`. Windows can block writing to Videos, Documents and the
+  desktop, so nothing may depend on those.
 - `backend/desktop.py` shows the app window: pywebview with WebView2 on Windows, Chrome's app mode on Linux, and the
   normal browser if neither works. `run.py` serves on a second thread and ends the process when the window closes.
 - `backend/llm.py` tries Gemini first, then OpenAI. `backend/ff.py` wraps the FFmpeg from `imageio-ffmpeg`.

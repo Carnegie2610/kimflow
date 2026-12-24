@@ -16,9 +16,17 @@ PORT = int(os.environ.get("KIMFLOW_PORT", 8765))
 WINDOWS = sys.platform == "win32"
 NO_WINDOW = bool(os.environ.get("KIMFLOW_NO_BROWSER"))
 
+
+def media_folder(home):
+    """Where a Windows user's clips and music go. Windows can stop unknown programs from writing to Videos, so new users
+    get a folder beside it. Keep the choice in step with MediaDir in packaging/kimflow.iss."""
+    earlier = home / "Videos" / "KimFlow"
+    return earlier if (earlier / "library").is_dir() else home / "KimFlow"
+
+
 if (ROOT / "installed.txt").exists():  # put there by the Windows installer, which replaces ROOT on every update
     os.environ.setdefault("KIMFLOW_DATA", str(Path(os.environ["LOCALAPPDATA"]) / "KimFlow"))
-    os.environ.setdefault("KIMFLOW_MEDIA", str(Path.home() / "Videos" / "KimFlow"))
+    os.environ.setdefault("KIMFLOW_MEDIA", str(media_folder(Path.home())))
 
 for name in ("stdout", "stderr"):  # a Windows program without a console has neither, and some packages need them
     if getattr(sys, name) is None:
