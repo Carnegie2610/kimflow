@@ -137,8 +137,12 @@ jobs:
       - shell: pwsh
         run: |
           Set-MpPreference -DisableRealtimeMonitoring $false
+          $old = Get-MpPreference; "Exclusions: $($old.ExclusionPath) | $($old.ExclusionProcess)"
+          if ($old.ExclusionPath) { Remove-MpPreference -ExclusionPath $old.ExclusionPath }
+          Set-MpPreference -MAPSReporting Advanced -SubmitSamplesConsent SendSafeSamples
           Set-MpPreference -EnableControlledFolderAccess Enabled
-          Start-Sleep 10
+          Add-MpPreference -ControlledFolderAccessProtectedFolders "$env:USERPROFILE\Videos"
+          Start-Sleep 25
           Get-MpComputerStatus | Format-List AMRunningMode, RealTimeProtectionEnabled, AntivirusEnabled
           Get-MpPreference | Format-List EnableControlledFolderAccess, DisableRealtimeMonitoring
           New-Item -ItemType Directory -Force "$env:USERPROFILE\Videos" | Out-Null
