@@ -170,17 +170,26 @@ function Clips({ video, state, act, approve, patch, settings, choices, attempt }
   const [items, setItems] = useState(video.timeline || [])
   const [dirty, setDirty] = useState(false)
   const [every, setEvery] = useState(5)
+  const [words, setWords] = useState([])
+  const [open, setOpen] = useState(null) // the row whose clip is being swapped, or added after
   useEffect(() => { attempt(async () => setLibrary(await api('/library'))) }, [attempt])
-  useEffect(() => { setItems(video.timeline || []); setDirty(false) }, [JSON.stringify(video.timeline)]) // eslint-disable-line
+  useEffect(() => { setItems(video.timeline || []); setDirty(false); setOpen(null) }, [JSON.stringify(video.timeline)]) // eslint-disable-line
+  useEffect(() => { video.voice_seconds && api(`/videos/${video.id}/file/3_words.json?v=${video.voice_version}`).then(setWords, () => setWords([])) }, [video.id, video.voice_version, video.voice_seconds])
   const change = next => { setItems(next); setDirty(true) }
   const set = (i, values) => change(items.map((x, n) => n === i ? { ...x, ...values } : x))
-  const move = (i, by) => { const n = [...items]; const [x] = n.splice(i, 1); n.splice(i + by, 0, x); change(n) }
-  const pick = not => attempt(() => api('/library/pick', { method: 'POST', body: { id: video.id, not } }))
-  const swap = async i => { const x = await pick(items[i].path); x && change(items.map((y, n) => n === i ? x : y)) }
-  const add = async i => { const x = await pick(items[i].path); x && change([...items.slice(0, i + 1), x, ...items.slice(i + 1)]) }
+  const move = (i, by) => { const n = [...items]; const [x] = n.splice(i, 1); n.splice(i + by, 0, x); setOpen(null); change(n) }
+  const choose = async path => {
+    const { i, add } = open
+    const x = await attempt(() => api('/library/pick', { method: 'POST', body: { id: video.id, path, seconds: add ? null : items[i].seconds } }))
+    if (!x) return
+    change(add ? [...items.slice(0, i + 1), x, ...items.slice(i + 1)] : items.map((y, n) => n === i ? { ...x, transition: y.transition } : y))
+    setOpen(null)
+  }
   const save = () => act('/timeline', { method: 'PUT', body: items })
   const chosen = video.folders || library?.folders.map(f => f.name) || []
   const overlap = Number(settings.transition_seconds)
+  const picking = video.clip_picking || settings.clip_picking
+  const matching = picking === 'match'
   let at = 0
   return (
     <>
@@ -190,6 +199,9 @@ function Clips({ video, state, act, approve, patch, settings, choices, attempt }
         : <Field label="Pick from these folders"><div className="chips">{library.folders.map(f => (
             <button key={f.name} type="button" className={chosen.includes(f.name) ? 'on' : ''} onClick={() => patch({ folders: toggle(chosen, f.name) })}>
               {f.name === '.' ? 'Main folder' : f.name}<small>{f.clips} clips, {f.images} images</small></button>))}</div></Field>)}
+      <Field label="How to pick" hint={matching ? 'KimFlow sends one small picture of each new clip to your AI service, once per clip. The clips themselves stay on this PC.' : ''}>
+        <select value={picking} onChange={e => patch({ clip_picking: e.target.value })}><option value="match">Match the script</option><option value="random">Random</option></select></Field>
+      {video.match_note && <p className="note warn">{video.match_note}</p>}
       {items.length > 0 && <>
         <div className="row bar">
           <b>{items.length} clips for {time(video.voice_seconds || 0)} of voice</b>
@@ -200,29 +212,62 @@ function Clips({ video, state, act, approve, patch, settings, choices, attempt }
           {items.map((x, i) => {
             const start = at
             at += x.seconds - overlap
+            const until = i === items.length - 1 ? Infinity : at
+            const says = words.filter(w => w[1] >= start - 0.01 && w[1] < until - 0.01).map(w => w[0]).join(' ')
+            const toggleOpen = add => setOpen(open?.i === i && open.add === add ? null : { i, add, at: add ? at : start })
             return (
               <li key={x.id}>
                 <img loading="lazy" alt="" src={'/api/library/thumb?path=' + encodeURIComponent(x.path)} />
-                <div className="name"><b>{x.path.split('/').pop()}</b><small>starts at {time(start)}, {x.kind}</small></div>
+                <div className="name"><b>{x.path.split('/').pop()}</b><small>starts at {time(start)}, {x.kind}</small>
+                  {says && <q>{says}</q>}
+                  {x.weak_at != null && Math.abs(x.weak_at - start) < 1 && <small className="weak">No good match in these folders</small>}</div>
                 <label>Seconds<input type="number" min="1.5" max={x.kind === 'clip' ? x.clip_seconds : 60} step="0.5" value={x.seconds} onChange={e => set(i, { seconds: Number(e.target.value) })} /></label>
                 <label>Then<select value={x.transition} onChange={e => set(i, { transition: e.target.value })}>
                   {Object.entries(choices.transitions).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
                 <span className="tools">
                   <button title="Move up" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
                   <button title="Move down" aria-label="Move down" disabled={i === items.length - 1} onClick={() => move(i, 1)}>↓</button>
-                  <button onClick={() => swap(i)}>Swap</button><button onClick={() => add(i)}>Add after</button>
-                  <button disabled={items.length === 1} onClick={() => change(items.filter((_, n) => n !== i))}>Remove</button>
+                  <button aria-expanded={open?.i === i && !open.add} onClick={() => toggleOpen(false)}>Swap</button><button aria-expanded={open?.i === i && open.add} onClick={() => toggleOpen(true)}>Add after</button>
+                  <button disabled={items.length === 1} onClick={() => { setOpen(null); change(items.filter((_, n) => n !== i)) }}>Remove</button>
                 </span>
+                {open?.i === i && <Chooser key={open.add + ':' + open.at} {...{ video, attempt, choose }} at={open.at} current={x.path} />}
               </li>
             )
           })}
         </ol>
-        <p className="muted">If your changes leave a gap at the end, KimFlow fills it with more random clips when you save.</p>
+        <p className="muted">If your changes leave a gap at the end, KimFlow fills it with more clips when you save.</p>
       </>}
       {video.preview_version > 0 && !dirty && <div className="result"><b>Quick preview (low quality)</b><video controls src={fileUrl(video, '5_preview.mp4', video.preview_version)} /></div>}
-      <Actions {...{ step: 'assemble', state, act, approve, dirty, save }} run="Pick clips" again="Pick new random clips">
+      <Actions {...{ step: 'assemble', state, act, approve, dirty, save }} run="Pick clips" again={matching ? 'Match the clips again' : 'Pick new random clips'}>
         {items.length > 0 && !dirty && <button onClick={() => act('/preview')}>Make a quick preview</button>}</Actions>
     </>
+  )
+}
+
+/** Files for one moment of the video, the best matches first. */
+function Chooser({ video, at, current, attempt, choose }) {
+  const [search, setSearch] = useState('')
+  const [found, setFound] = useState(null)
+  useEffect(() => {
+    let old = false
+    const wait = setTimeout(() => attempt(async () => {
+      const r = await api(`/videos/${video.id}/suggest?at=${at}&search=${encodeURIComponent(search)}`)
+      old || setFound(r)
+    }), search ? 300 : 0)
+    return () => { old = true; clearTimeout(wait) }
+  }, [video.id, at, search, attempt])
+  const files = found?.files.filter(f => f.path !== current) || []
+  return (
+    <div className="chooser">
+      <span><input autoFocus placeholder="Search names and what is in the clips" aria-label="Search clips" value={search} onChange={e => setSearch(e.target.value)} />
+        <button onClick={() => choose(null)}>Random</button></span>
+      {found && !files.length && <p className="muted">{search ? 'Nothing found.' : 'There are no other files in the chosen folders.'}</p>}
+      <div>{files.map(f => (
+        <button key={f.path} title={f.about || f.path} onClick={() => choose(f.path)}>
+          <img loading="lazy" alt="" src={'/api/library/thumb?path=' + encodeURIComponent(f.path)} />
+          <b>{f.path.split('/').pop()}</b>{f.fits && <small className="fits">Good match</small>}</button>))}</div>
+      {found?.total > found?.files.length && <small>Showing {found.files.length} of {found.total}. Search to find others.</small>}
+    </div>
   )
 }
 

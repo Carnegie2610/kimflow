@@ -24,6 +24,7 @@ DEFAULTS = {
     "voice_speed": 0,
     "library_folder": str(db.MEDIA / "library"),
     "music_folder": str(db.MEDIA / "music"),
+    "clip_picking": "match",
     "clip_min": 3.0,
     "clip_max": 6.0,
     "transitions": ["fade", "slideleft", "slideup", "wiperight", "zoomin", "hblur", "circleopen"],

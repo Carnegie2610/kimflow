@@ -18,8 +18,8 @@ mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
 
 DIST = db.ROOT / "frontend" / "dist"
-OPTIONS = {"title", "url", "angle", "script_language", "voice", "voice_speed", "folders", "formats", "quality",
-           "music_on", "music_seed", "subtitles_wide", "subtitles_tall", "meta", "channel"}
+OPTIONS = {"title", "url", "angle", "script_language", "voice", "voice_speed", "folders", "clip_picking",
+           "formats", "quality", "music_on", "music_seed", "subtitles_wide", "subtitles_tall", "meta", "channel"}
 
 
 @asynccontextmanager
@@ -126,12 +126,17 @@ def library():
     return {"root": str(assemble.root()), "folders": assemble.folders()}
 
 
+@app.get("/api/videos/{video_id}/suggest")
+def suggest(video_id: str, at: float = 0, search: str = ""):
+    """Files for the timeline's swap and add buttons."""
+    return assemble.suggest(db.get(video_id), at, search)
+
+
 @app.post("/api/library/pick")
 def library_pick(data: dict = Body()):
-    """One random clip, used by the timeline's swap and add buttons."""
-    video = db.get(data["id"])
-    media = [m for m in assemble.media_for(video) if m["path"] != data.get("not")] or assemble.media_for(video)
-    return assemble.make_item(assemble.random.choice(media), settings.load())
+    """The timeline item for a chosen file. Swapping keeps the old length, so later clips stay in time."""
+    seconds = data.get("seconds")
+    return assemble.pick(db.get(data["id"]), data.get("path"), float(seconds) if seconds else None)
 
 
 @app.get("/api/library/thumb")
@@ -295,7 +300,7 @@ def publish_video(video_id: str, options: dict = Body()):
 def video_file(video_id: str, name: str, download: bool = False):
     db.get(video_id)
     path = db.folder(video_id) / name
-    if not re.fullmatch(r"[1-6]_\w+\.(mp4|srt|txt|wav|jpg)", name) or not path.is_file():
+    if not re.fullmatch(r"[1-6]_\w+\.(mp4|srt|txt|wav|jpg)|3_words\.json", name) or not path.is_file():
         raise KeyError(name)
     return FileResponse(path, filename=name if download else None, headers={"Cache-Control": "no-cache"})
 

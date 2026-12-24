@@ -85,6 +85,7 @@ export default function Settings({ settings, saveSettings, choices, attempt }) {
         <Field label="Media folder" hint="Your clips and images, with one folder inside it per topic."><Saved value={s.library_folder} onSave={save('library_folder')} /></Field>
         <Field label="Music folder" hint="Only music you own or have a licence for."><Saved value={s.music_folder} onSave={save('music_folder')} /></Field>
         <div className="row">
+          <Field label="How to pick clips"><select value={s.clip_picking} onChange={e => save('clip_picking')(e.target.value)}><option value="match">Match the script</option><option value="random">Random</option></select></Field>
           <Field label="Shortest clip (seconds)"><Saved type="number" step="0.5" min="1.5" value={s.clip_min} onSave={num('clip_min')} /></Field>
           <Field label="Longest clip (seconds)"><Saved type="number" step="0.5" min="1.5" value={s.clip_max} onSave={num('clip_max')} /></Field>
           <Field label="Transition (seconds)"><select value={s.transition_seconds} onChange={e => num('transition_seconds')(e.target.value)}><option value="0.3">0.3</option><option value="0.5">0.5</option><option value="0.8">0.8</option><option value="1">1</option></select></Field>

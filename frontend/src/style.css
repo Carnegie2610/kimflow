@@ -59,6 +59,10 @@ button:disabled, .button.off, fieldset:disabled .button { opacity: .5; cursor: d
 .timeline img { width: 84px; height: 48px; object-fit: cover; border-radius: 5px; background: var(--bg); }
 .timeline .name { flex: 1 1 150px; min-width: 0; } .timeline .name b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .timeline label { font-size: 12.5px; color: var(--soft); display: flex; gap: 6px; align-items: center; } .timeline input { width: 72px !important; } .timeline select { width: 130px; } .timeline input, .timeline select, .timeline button { padding: 4px 8px; }
+.timeline .name q { display: block; font-size: 13.5px; color: var(--soft); } .timeline .name .weak { display: block; color: var(--accent); }
+.chooser { flex: 1 1 100%; display: grid; gap: 10px; padding: 12px; border-radius: 8px; background: var(--bg); } .chooser > span { display: flex; gap: 8px; } .timeline .chooser input { width: 100% !important; background: var(--card); }
+.chooser > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; max-height: 330px; overflow-y: auto; } .chooser > div button { display: grid; gap: 4px; align-content: start; padding: 6px; text-align: left; min-width: 0; }
+.chooser img { width: 100%; height: 76px; } .chooser b { font-size: 12.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; } .chooser .fits { color: var(--accent); font-weight: 600; }
 .tools { display: flex; gap: 4px; }
 .thumbs { display: flex; flex-wrap: wrap; gap: 18px; align-items: end; } .thumbs > div { display: grid; gap: 8px; } .thumbs img { height: 225px; border-radius: 8px; background: var(--bg); } .thumbs span { display: flex; gap: 6px; flex-wrap: wrap; }
 .key, .line { display: flex; gap: 8px; align-items: center; } .line { justify-content: space-between; margin: 0; }
