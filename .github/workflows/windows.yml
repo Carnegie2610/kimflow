@@ -119,6 +119,8 @@ jobs:
           Get-Process python, pythonw -ErrorAction SilentlyContinue | Where-Object Path -like "$env:APP*" | Stop-Process -Force
           Start-Sleep 2
           # This time the desktop is protected, and there are clips in Videos from an earlier version.
+          Set-MpPreference -EnableControlledFolderAccess Disabled  # it blocks this script too
+          Start-Sleep 10
           New-Item -ItemType Directory "$env:USERPROFILE\Videos\KimFlow\library" | Out-Null
           Remove-Item "$env:USERPROFILE\Desktop\KimFlow.lnk"
           icacls "$env:USERPROFILE\Desktop" /deny "${env:USERNAME}:(WD,AD)"
