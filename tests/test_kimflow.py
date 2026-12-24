@@ -2,22 +2,26 @@
 
 Run with:  .venv/bin/python -m unittest -v tests.test_kimflow
 """
+import hashlib
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 TMP = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # Windows keeps the open database
 os.environ["KIMFLOW_DATA"] = TMP.name + "/data"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from backend import db, ff, llm, main, settings  # noqa: E402
+from backend import db, ff, llm, main, settings, updates  # noqa: E402
 from backend.steps import assemble, export, match, publish, script, transcript, voice  # noqa: E402
 
 SOURCE = ("Bees are small but they do a huge job for farms all over the world. In 1990 a farmer counted 500 hives "
@@ -349,6 +353,92 @@ class Window(unittest.TestCase):
                 "p = next(iter(ff._running)); ff.stop(); p.wait(5); time.sleep(.3); print('stopped')")
         result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
         self.assertEqual(result.stdout.split(), ["stopped"], result.stderr)
+
+
+class Updates(unittest.TestCase):
+    """A pretend GitHub whose connection drops halfway through the first download."""
+    file = bytes(range(256)) * 4000
+
+    def setUp(self):
+        test, self.asked = self, []
+        self.release = {"tag_name": "v1.0.10", "body": "Better voices", "assets": [
+            {"name": "KimFlow-Setup.exe", "size": len(self.file), "digest": "sha256:" + hashlib.sha256(self.file).hexdigest()}]}
+
+        class GitHub(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/latest":
+                    body = json.dumps(test.release).encode()
+                    self.send_response(200 if test.release else 404)
+                    self.send_header("Content-Length", len(body))
+                    self.end_headers()
+                    return self.wfile.write(body)
+                start = int(self.headers.get("Range", "bytes=0-")[6:-1])
+                test.asked.append(start)
+                self.send_response(206 if start else 200)
+                self.send_header("Content-Length", len(test.file) - start)
+                self.end_headers()
+                self.wfile.write(test.file[start:] if start else test.file[:500_000])
+
+            def log_message(self, *_):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), GitHub)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        address = f"http://127.0.0.1:{server.server_port}"
+        self.release["assets"][0]["browser_download_url"] = address + "/file"
+        for name, value in (("SOURCE", address + "/latest"), ("current", lambda: "1.0.9"), ("_release", None), ("_checked", False),
+                            ("_state", {"state": "idle", "done": 0, "error": ""})):
+            patch = mock.patch.object(updates, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.web = TestClient(main.app, base_url="http://127.0.0.1:8765", headers={"X-KimFlow": "1"})
+
+    def wait(self):
+        for _ in range(200):
+            now = self.web.get("/api/update").json()
+            if now["state"] != "downloading":
+                return now
+            time.sleep(0.05)
+        self.fail("the download did not end")
+
+    def test_download_goes_on_after_a_lost_connection(self):
+        now = self.web.get("/api/update").json()
+        self.assertEqual((now["new"], now["state"]), ({"version": "1.0.10", "notes": "Better voices", "size": len(self.file)}, "idle"))
+        self.assertEqual(self.web.post("/api/update/install").status_code, 400)  # nothing is downloaded yet
+        self.web.post("/api/update/download")
+        self.assertEqual((self.wait()["state"], self.asked), ("ready", [0, 500_000]))
+        with mock.patch.object(updates, "_hand_over") as start:
+            with mock.patch.object(updates.pipeline, "busy", return_value=True):
+                video = db.create({"title": "busy"})
+                self.assertIn("still working", self.web.post("/api/update/install").json()["error"])
+                db.delete(video["id"])
+            self.assertEqual(self.web.post("/api/update/install").json()["state"], "installing")
+            self.assertEqual(start.call_args[0][0].read_bytes(), self.file)
+        updates._state["state"] = "idle"
+        self.assertEqual(self.web.post("/api/update/check").json()["state"], "ready")  # a later start finds the download
+        self.release["tag_name"] = "v1.0.9"
+        self.assertIsNone(self.web.post("/api/update/check").json()["new"])
+        self.assertEqual(list(updates.FOLDER.iterdir()), [])  # the old installer is gone
+
+    def test_a_changed_file_is_never_installed(self):
+        self.release["assets"][0]["digest"] = "sha256:" + "0" * 64
+        self.web.get("/api/update")
+        self.web.post("/api/update/download")
+        now = self.wait()
+        self.assertEqual((now["state"], now["done"]), ("idle", 0))
+        self.assertIn("damaged", now["error"])
+
+    def test_when_there_is_nothing_to_offer(self):
+        self.release = {}  # nothing released yet
+        self.assertIsNone(self.web.post("/api/update/check").json()["new"])
+        with mock.patch.object(updates, "SOURCE", "http://127.0.0.1:9/latest"):
+            self.assertIn("internet", self.web.post("/api/update/check").json()["error"])
+            updates._checked = False
+            self.assertEqual(self.web.get("/api/update").json()["error"], "")  # quiet when KimFlow opens offline
+        with mock.patch.object(updates, "current", lambda: ""), mock.patch.object(updates.httpx, "get", side_effect=AssertionError):
+            self.assertIsNone(self.web.post("/api/update/check").json()["new"])  # not the installed app
 
 
 if __name__ == "__main__":

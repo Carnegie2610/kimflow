@@ -5,6 +5,11 @@ on:
   push:
     branches: [master]
   workflow_dispatch:
+  workflow_call:  # release.yml builds and tests the version that it publishes here
+    inputs:
+      version:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -57,7 +62,7 @@ jobs:
           python-version: "3.13"
       - name: Build
         shell: pwsh
-        run: packaging\build.ps1 -Version "0.2.${{ github.run_number }}"
+        run: packaging\build.ps1 -Version "${{ inputs.version || format('0.2.{0}', github.run_number) }}"
       - uses: actions/upload-artifact@v7
         with:
           name: KimFlow-Setup
@@ -98,6 +103,17 @@ jobs:
           if ($LASTEXITCODE) { $failed = 1 }
           Get-Content "$env:LOCALAPPDATA\KimFlow\kimflow.log"
           if ($failed) { Get-Process python*, msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Id, Path; exit 1 }
+      - name: Update from inside the app
+        shell: pwsh
+        env:
+          PYTHONUTF8: "1"
+          KIMFLOW_DEBUG_PORT: "9222"
+          KIMFLOW_UPDATE_URL: "http://127.0.0.1:9333/latest"
+        run: |
+          python packaging\update_smoke.py "$env:APP" dist\KimFlow-Setup.exe shots
+          $failed = $LASTEXITCODE
+          Get-Content "$env:LOCALAPPDATA\KimFlow\update.log" -Tail 40 -ErrorAction SilentlyContinue
+          if ($failed) { Get-Content "$env:LOCALAPPDATA\KimFlow\kimflow.log" -Tail 40; exit 1 }
       - name: Update over the top, then uninstall
         shell: pwsh
         run: |

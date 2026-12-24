@@ -3,6 +3,7 @@ import { api } from './api.js'
 import { Field } from './ui.jsx'
 import { STEPS, StepPanel } from './Steps.jsx'
 import Settings from './Settings.jsx'
+import { UpdateNote, useUpdate } from './Update.jsx'
 
 const BUSY = ['queued', 'running']
 export const isBusy = v => Object.values(v.steps).some(s => BUSY.includes(s.status))
@@ -35,7 +36,8 @@ export default function App() {
   }, [refresh, attempt])
 
   const saveSettings = change => attempt(async () => { setSettings(await api('/settings', { method: 'PUT', body: change })); return true })
-  const shared = { attempt, settings, choices, saveSettings, refresh }
+  const update = useUpdate(attempt)
+  const shared = { attempt, settings, choices, saveSettings, refresh, update }
 
   return (
     <div className="app">
@@ -57,6 +59,7 @@ export default function App() {
       </aside>
       <main>
         {error && <div className="alert" role="alert">{error}<button className="plain" aria-label="Close" onClick={() => setError('')}>×</button></div>}
+        <UpdateNote {...update} />
         {!settings || !choices ? <p className="muted">Loading…</p>
           : at.page === 'settings' ? <Settings {...shared} />
           : at.page === 'video' ? <Video key={at.id} id={at.id} {...shared} />

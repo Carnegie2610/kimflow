@@ -9,7 +9,7 @@ from fastapi import Body, FastAPI, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import db, desktop, ff, pipeline, settings
+from . import db, desktop, ff, pipeline, settings, updates
 from .db import StepError
 from .steps import assemble, export, publish, script, thumbnail, transcript, voice
 
@@ -88,6 +88,16 @@ def reader_update():
     if any(pipeline.busy(v) for v in db.all_videos()):
         raise StepError("Wait for the current step to finish before updating.")
     return {"version": transcript.update_reader(), "updated": True}
+
+
+@app.get("/api/update")
+def update_status():
+    return updates.first_look()
+
+
+@app.post("/api/update/{action}")
+def update_action(action: str):
+    return {"check": updates.check, "download": updates.download, "stop": updates.stop, "install": updates.install}[action]()
 
 
 @app.post("/api/voices/preview")

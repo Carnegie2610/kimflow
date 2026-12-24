@@ -45,6 +45,33 @@ Name: "{userdesktop}\KimFlow"; Filename: "{app}\python\pythonw.exe"; Parameters:
 [Run]
 Filename: "{app}\python\python.exe"; Parameters: "-m compileall -q ""{app}\python\Lib"" ""{app}\backend"""; StatusMsg: "Preparing KimFlow for a faster start..."; Flags: runhidden
 Filename: "{app}\python\pythonw.exe"; Parameters: "-X utf8 ""{app}\run.py"""; WorkingDir: "{app}"; Description: "Start KimFlow"; Flags: postinstall nowait skipifsilent
+; After an update from inside KimFlow, open it again.
+Filename: "{app}\python\pythonw.exe"; Parameters: "-X utf8 ""{app}\run.py"""; WorkingDir: "{app}"; Flags: nowait; Check: Updating
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
+
+[Code]
+{ backend\updates.py starts this installer with /WAITFOR=<its process number>, and then closes KimFlow. }
+function OpenProcess(Access: LongWord; Inherit: LongWord; Id: LongWord): LongWord; external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(Handle: LongWord; Milliseconds: LongWord): LongWord; external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(Handle: LongWord): LongWord; external 'CloseHandle@kernel32.dll stdcall';
+
+function Updating: Boolean;
+begin
+  Result := ExpandConstant('{param:WAITFOR|}') <> '';
+end;
+
+function InitializeSetup: Boolean;
+var
+  Handle: LongWord;
+begin
+  if Updating then begin
+    Handle := OpenProcess($100000, 0, StrToIntDef(ExpandConstant('{param:WAITFOR|}'), 0));
+    if Handle <> 0 then begin
+      WaitForSingleObject(Handle, 30000);
+      CloseHandle(Handle);
+    end;
+  end;
+  Result := True;
+end;

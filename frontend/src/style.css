@@ -39,6 +39,7 @@ button:disabled, .button.off, fieldset:disabled .button { opacity: .5; cursor: d
 .alert, .note { padding: 12px 14px; border-radius: 8px; background: var(--tint); margin: 0; overflow-wrap: anywhere; }
 .alert { border-left: 4px solid var(--accent); display: flex; gap: 12px; justify-content: space-between; } .alert .plain { font-size: 20px; line-height: 1; text-decoration: none; }
 .note.good { background: var(--good); } .note.warn { background: var(--warn); } .note ul { margin: 6px 0 0; padding-left: 20px; } .note p { margin: 6px 0 0; }
+.update { border-color: var(--accent); gap: 10px; } .update .notes { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow-y: auto; }
 .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
 .steps button { width: 100%; height: 100%; display: flex; gap: 10px; align-items: center; text-align: left; padding: 9px 11px; white-space: normal; }
 .steps button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
