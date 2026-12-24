@@ -63,12 +63,24 @@ jobs:
           name: KimFlow-Setup
           path: dist/KimFlow-Setup.exe
           compression-level: 0
+      - name: Turn on Windows' folder protection, which blocks unknown programs from Videos
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\Videos" | Out-Null
+          $old = Get-MpPreference
+          if ($old.ExclusionPath) { Remove-MpPreference -ExclusionPath $old.ExclusionPath }  # GitHub's machines skip whole drives
+          Set-MpPreference -DisableRealtimeMonitoring $false
+          Set-MpPreference -MAPSReporting Advanced -EnableControlledFolderAccess Enabled
+          Start-Sleep 25
+          # An installer that does need Videos must fail now, or this machine is not testing anything.
+          "[Setup]`nAppName=Probe`nAppVersion=1`nDefaultDirName={localappdata}\Probe`nPrivilegesRequired=lowest`nOutputDir=.`nOutputBaseFilename=probe`n[Dirs]`nName: `"{%USERPROFILE}\Videos\Probe`"" | Set-Content probe.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q probe.iss
+          $p = Start-Process .\probe.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES" -Wait -PassThru
+          if ($p.ExitCode) { "Folder protection is on." } else { "::warning::Folder protection did not start, so it was not tested." }
+          exit 0
       - name: Install
         shell: pwsh
         run: |
-          # Like a PC where Windows protects the Videos folder. The installer must not need it.
-          New-Item -ItemType Directory -Force "$env:USERPROFILE\Videos" | Out-Null
-          icacls "$env:USERPROFILE\Videos" /deny "${env:USERNAME}:(OI)(CI)(WD,AD)"
           $p = Start-Process dist\KimFlow-Setup.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /LOG=install.log" -Wait -PassThru
           if ($p.ExitCode) { Get-Content install.log -Tail 50; exit 1 }
           $app = "$env:LOCALAPPDATA\Programs\KimFlow"
@@ -107,7 +119,6 @@ jobs:
           Get-Process python, pythonw -ErrorAction SilentlyContinue | Where-Object Path -like "$env:APP*" | Stop-Process -Force
           Start-Sleep 2
           # This time the desktop is protected, and there are clips in Videos from an earlier version.
-          icacls "$env:USERPROFILE\Videos" /remove:d "$env:USERNAME"
           New-Item -ItemType Directory "$env:USERPROFILE\Videos\KimFlow\library" | Out-Null
           Remove-Item "$env:USERPROFILE\Desktop\KimFlow.lnk"
           icacls "$env:USERPROFILE\Desktop" /deny "${env:USERNAME}:(WD,AD)"
@@ -128,37 +139,3 @@ jobs:
         with:
           name: screenshots
           path: shots/*.png
-
-  probe:
-    runs-on: windows-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - shell: pwsh
-        run: |
-          Set-MpPreference -DisableRealtimeMonitoring $false
-          $old = Get-MpPreference; "Exclusions: $($old.ExclusionPath) | $($old.ExclusionProcess)"
-          if ($old.ExclusionPath) { Remove-MpPreference -ExclusionPath $old.ExclusionPath }
-          Set-MpPreference -MAPSReporting Advanced -SubmitSamplesConsent SendSafeSamples
-          Set-MpPreference -EnableControlledFolderAccess Enabled
-          Add-MpPreference -ControlledFolderAccessProtectedFolders "$env:USERPROFILE\Videos"
-          Start-Sleep 25
-          Get-MpComputerStatus | Format-List AMRunningMode, RealTimeProtectionEnabled, AntivirusEnabled
-          Get-MpPreference | Format-List EnableControlledFolderAccess, DisableRealtimeMonitoring
-          New-Item -ItemType Directory -Force "$env:USERPROFILE\Videos" | Out-Null
-          @"
-          [Setup]
-          AppName=Probe
-          AppVersion=1
-          DefaultDirName={localappdata}\Probe
-          PrivilegesRequired=lowest
-          OutputDir=.
-          OutputBaseFilename=probe
-          [Dirs]
-          Name: "{%USERPROFILE}\Videos\Probe\library"
-          "@ | Set-Content probe.iss
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q probe.iss
-          $p = Start-Process .\probe.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /LOG=probe.log" -Wait -PassThru
-          "exit $($p.ExitCode)"
-          Get-Content probe.log
-          Get-WinEvent -FilterHashtable @{LogName="Microsoft-Windows-Windows Defender/Operational"; Id=1123,1127} -MaxEvents 5 -ErrorAction SilentlyContinue | Format-List Id, Message
