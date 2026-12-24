@@ -30,7 +30,8 @@ On Linux, run `git pull` in this folder and start KimFlow again.
 2. Put clips and images in the `library` folder, with one folder inside it per topic.
 3. Put music you have the rights to in the `music` folder (optional).
 
-On Windows these folders are in `Videos\KimFlow`. The Start menu has a shortcut called **My clips and music**.
+On Windows these folders are in `KimFlow` in your user folder, for example `C:\Users\Ana\KimFlow`. If you used an
+earlier version, they stay in `Videos\KimFlow`. The Start menu has a shortcut called **My clips and music**.
 You can point KimFlow at other folders in Settings.
 
 ## The six steps

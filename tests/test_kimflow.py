@@ -194,6 +194,24 @@ class Windows(unittest.TestCase):
         script_file = next((main.DIST / "assets").glob("*.js")).name
         self.assertIn("javascript", web.get("/assets/" + script_file).headers["content-type"])
 
+    def test_clips_stay_where_an_earlier_version_put_them(self):
+        import run
+
+        home = Path(TMP.name) / "home"
+        self.assertEqual(run.media_folder(home), home / "KimFlow")
+        (home / "Videos" / "KimFlow" / "library").mkdir(parents=True)
+        self.assertEqual(run.media_folder(home), home / "Videos" / "KimFlow")
+
+    def test_starts_without_its_media_folder(self):
+        blocked = Path(TMP.name) / "a file"
+        blocked.write_text("x")
+        real, db.MEDIA = db.MEDIA, blocked / "KimFlow"
+        try:
+            with TestClient(main.app, base_url="http://127.0.0.1:8765") as web:
+                self.assertEqual(web.get("/api/settings").status_code, 200)
+        finally:
+            db.MEDIA = real
+
     def test_copied_path_with_quotes(self):
         before = settings.load()["music_folder"]
         try:

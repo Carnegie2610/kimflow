@@ -36,7 +36,8 @@ cd frontend && npm run dev                             # Vite dev server, proxie
   setting must be added there.
 - `packaging/build.ps1` and `kimflow.iss` make the Windows installer, with its own Python. `.github/workflows/windows.yml`
   builds it, installs it and runs `packaging/smoke.py` against it. An `installed.txt` beside `run.py` moves the data to
-  `%LOCALAPPDATA%\KimFlow` and the media to `Videos\KimFlow`.
+  `%LOCALAPPDATA%\KimFlow` and the media to `%USERPROFILE%\KimFlow`. Windows can block writing to Videos, Documents and the
+  desktop, so nothing may depend on those.
 - `backend/updates.py` offers the newest GitHub release to the installed app, downloads it and hands over to the installer,
   which waits for KimFlow to end (`/WAITFOR`) and opens it again. `.github/workflows/release.yml` publishes a release when the
   user runs it. `packaging/update_smoke.py` tries a real update, with `KIMFLOW_UPDATE_URL` pointing at a pretend GitHub.
