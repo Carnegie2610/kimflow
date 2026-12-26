@@ -13,7 +13,11 @@ from .export import SLUG
 YELLOW, WHITE = (255, 214, 10), (255, 255, 255)
 
 
-def canvas(name):
+def canvas(name, video):
+    made = (video.get("exports") or {}).get(name)
+    if name == "custom" and made:
+        scale = 1280 / max(made["width"], made["height"])
+        return round(made["width"] * scale), round(made["height"] * scale)
     return {"16:9": (1280, 720), "9:16": (1080, 1920), "1:1": (1080, 1080)}.get(name, (1280, 720))
 
 
@@ -73,7 +77,7 @@ def background(video, second, media):
 
 def make(video, name, text, clip=0, media=None):
     """clip is the number of the timeline clip whose middle frame is used."""
-    w, h = canvas(name)
+    w, h = canvas(name, video)
     picture = ImageOps.fit(ImageOps.exif_transpose(background(video, clip, media)).convert("RGB"), (w, h))
     picture = ImageEnhance.Color(picture).enhance(1.2)
     shade = Image.new("L", (1, h))
@@ -103,7 +107,7 @@ def make_ai(video, name, text):
     s = settings.load()
     if not s["openai_key"]:
         raise StepError("AI thumbnails need your OpenAI key. Add it in Settings.")
-    w, h = canvas(name)
+    w, h = canvas(name, video)
     prompt = (s["prompts"]["thumbnail_tall" if h > w else "thumbnail_wide"]
               + f"\nVideo title: {video.get('meta', {}).get('title') or video['title']}"
               + (f'\nHeadline to show, spelled exactly: "{text}"' if text else "\nNo text in the image."))

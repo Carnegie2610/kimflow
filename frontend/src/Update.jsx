@@ -29,7 +29,7 @@ export function UpdateNote({ info, act, later, setLater }) {
   const { new: { version, notes, size }, state, done, error } = info
   const wait = <button onClick={() => setLater(true)}>Later</button>
   return (
-    <section className="card update" aria-label="Update">
+    <section className="update" aria-label="Update">
       {state === 'installing' ? <>
         <h3>Installing version {version}…</h3>
         <p className="muted">KimFlow closes now and opens again by itself. This takes a minute or two.</p>
@@ -49,24 +49,6 @@ export function UpdateNote({ info, act, later, setLater }) {
         <div className="actions"><button className="primary" onClick={() => act('download')}>{done ? 'Continue the download' : 'Update now'}</button>{wait}</div>
       </>}
       {error && <p className="note">{error}</p>}
-    </section>
-  )
-}
-
-export function VersionCard({ info, act }) {
-  const [state, setState] = useState('')
-  if (!info?.current) return null // only the installed app updates itself
-  const look = async () => {
-    setState('busy')
-    const now = await act('check')
-    setState(now && !now.new ? 'latest' : '')
-  }
-  return (
-    <section className="card">
-      <h3>KimFlow version {info.current}</h3>
-      <p className="muted">KimFlow looks for a new version each time it opens, and asks before it downloads anything.</p>
-      <div className="actions"><button disabled={state === 'busy'} onClick={look}>{state === 'busy' ? 'Checking…' : 'Check for a new version'}</button>
-        {state === 'latest' && <span className="muted">You have the latest version.</span>}</div>
     </section>
   )
 }

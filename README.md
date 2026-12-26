@@ -20,13 +20,13 @@ not know it. Press **More info**, then **Run anyway**. Only do this with an inst
 On Windows, KimFlow asks GitHub for a newer version each time it opens. If there is one, it shows what is new and how big
 the download is, and you choose **Update now** or **Later**. You can keep working during the download, and a download that
 stops goes on from where it was. Then press **Restart and install**. Your videos, settings, keys and clips stay.
-**Settings** shows your version and has a button to check again.
+**Settings**, then **Updates and models**, shows your version and has a button to check again.
 
 On Linux, run `git pull` in this folder and start KimFlow again.
 
 ## Before your first video
 
-1. Open **Settings** and paste one key, either OpenAI or Gemini. One is enough for scripts and voice.
+1. Open **Settings**, then **AI services**, and paste one key, either OpenAI or Gemini. One is enough for scripts and voice.
 2. Put clips and images in the `library` folder, with one folder inside it per topic.
 3. Put music you have the rights to in the `music` folder (optional).
 
@@ -42,11 +42,17 @@ You can point KimFlow at other folders in Settings.
 | 2 Script | Lists the ideas, then writes a new script in your style and checks for copied phrases | Copy the prompt into any AI chat and paste the answer |
 | 3 Voice | Speaks the script | Choose another voice or upload your own audio |
 | 4 Clips | Picks clips that fit what is being said, with transitions. You can swap, reorder, add and remove | Swap the clip, or pick again |
-| 5 Export | Makes the horizontal video and the Short, with music and subtitles | Export again |
+| 5 Export | Makes the horizontal video, the Short, a square one or your own shape, with music and subtitles | Export again |
 | 6 Publish | Title, description, tags, thumbnail and upload | Save the video and upload it in YouTube Studio |
 
-Every step waits for your approval. Tick **Auto-continue** on a step to skip its review.
+Every step waits for your approval. Tick **Approve this step for me** on a step to skip its review.
 KimFlow never uploads by itself: you always press Upload.
+
+## Your own aspect ratio
+
+In the Export step, choose **Custom** and type the two numbers, for example 4 and 5, or 2.35 and 1. Any shape between 4:1
+and 1:4 works. KimFlow works out the size in pixels from the quality you chose. To use the same shape for every new video,
+set it in **Settings**, then **Export**.
 
 ## Connect YouTube
 
@@ -70,8 +76,8 @@ the descriptions are sent for each video. KimFlow looks at up to 240 new files p
 
 - Without an AI key, or when the service does not answer, KimFlow compares the script with file and folder names. Names
   like `farmer picking mangoes.mp4` help a lot then.
-- **No good match in these folders** next to a clip means nothing fitted that sentence. Add a clip about it, or swap it.
-- Choose **Random** under "How to pick" to send nothing and pick like before.
+- **No good match in these folders** (a red **!** in the timeline) means nothing fitted that sentence. Add a clip about it, or swap it.
+- Choose **Random** under "How to pick" (press **Folders** in the Clips step) to send nothing and pick like before.
 
 ## Good to know
 
@@ -80,7 +86,7 @@ the descriptions are sent for each video. KimFlow looks at up to 240 new files p
 - **Edge voices:** they need no key, but they are an unofficial service. Use them for testing, not for your channel.
 - **Your data:** videos, settings and keys are in the `data` folder on Linux, and in `%LOCALAPPDATA%\KimFlow` on Windows.
   Do not share that folder. Updating or removing KimFlow on Windows keeps it, and keeps your clips.
-- **YouTube stops working?** Open **Settings** and press **Update the YouTube reader**, because YouTube changes often.
+- **YouTube stops working?** Open **Settings**, then **Updates and models**, and press **Update the YouTube reader**, because YouTube changes often.
 - **Something went wrong?** `kimflow.log`, in the same folder as your data, has the details.
 
 ## Release a new version

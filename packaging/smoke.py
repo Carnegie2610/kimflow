@@ -188,7 +188,7 @@ def main():
         # Make it again while the browser has the old file open.
         call("POST", url + "/run/export")
         wait(video["id"], "export")
-        page.goto(f"{ADDRESS}/#settings")
+        page.goto(f"{ADDRESS}/#settings/app")
         page.get_by_role("button", name="Update the YouTube reader").click()
         page.get_by_text("is ready. Close KimFlow").wait_for(timeout=120_000)
         assert not problems, problems

@@ -90,6 +90,22 @@ class Pieces(unittest.TestCase):
     def test_short_stops_at_a_sentence(self):
         self.assertEqual(export.short_end([["a.", 0, 90], ["b", 90, 100], ["c.", 100, 180]], 175), 90)
 
+    def test_custom_shape(self):
+        self.assertEqual(export.size("custom", 1080, "4:5"), (1080, 1350))
+        self.assertEqual(export.size("custom", 1080, "21:9"), (2520, 1080))
+        self.assertEqual(export.size("custom", 720, "2.35:1"), (1692, 720))
+        self.assertEqual(export.size("custom", 2160, "4:1"), (3840, 960))  # never wider than 4K
+        self.assertEqual(export.size("9:16", 1080, "4:5"), (1080, 1920))
+        for bad in ("", "4", "0:5", "9:1", "1:9", "4:5:6", "a:b", None):
+            with self.assertRaises(db.StepError):
+                settings.ratio(bad)
+
+    def test_custom_size_from_an_earlier_version(self):
+        for w, h, shape in ((1080, 1350, "4:5"), (1200, 800, "3:2"), (3840, 240, "4:5")):  # the last one is too long now
+            saved = {"custom_width": w, "custom_height": h}
+            settings.old_custom_size(saved)
+            self.assertEqual({**settings.DEFAULTS, **saved}["custom_ratio"], shape)
+
     def test_parts_of_the_script(self):
         words = voice.spread(STORY + " Bye.", 0, 20)
         pieces = match.parts(words, 20.6, 2.5, 5.5)
@@ -289,6 +305,8 @@ class FullRun(unittest.TestCase):
         web = self.web
         v = web.post("/api/videos", json={"angle": "I keep bees"}).json()
         url = "/api/videos/" + v["id"]
+        self.assertEqual(web.patch(url, json={"custom_ratio": "9:1"}).status_code, 400)
+        web.patch(url, json={"formats": ["16:9", "9:16", "custom"], "custom_ratio": "3:2"})
         self.assertEqual(web.post(url + "/run/voice").status_code, 400)  # steps run in order
         web.put(url + "/text/transcript", json={"text": SOURCE, "language": "en"})
         web.put("/api/settings", json={"auto": {"script": True, "voice": True, "assemble": True}})
@@ -301,7 +319,7 @@ class FullRun(unittest.TestCase):
         self.assertIn("AI-generated", v["meta"]["description"])
         overlap = settings.load()["transition_seconds"]
         self.assertGreaterEqual(assemble.covered(v["timeline"], overlap), v["voice_seconds"])
-        for name, size in {"16:9": (1280, 720), "9:16": (720, 1280)}.items():
+        for name, size in {"16:9": (1280, 720), "9:16": (720, 1280), "custom": (1080, 720)}.items():
             x = v["exports"][name]
             info = ff.probe(db.folder(v["id"]) / x["file"])
             self.assertEqual((info["width"], info["height"]), size)
@@ -312,6 +330,18 @@ class FullRun(unittest.TestCase):
             self.assertAlmostEqual(int(frames), info["seconds"] * 30, delta=3)
         self.assertIn("-->", web.get(url + "/file/5_wide.srt").text)
         self.assertEqual(web.get(url + "/file/6_thumbnail_short.jpg").status_code, 200)
+
+        # What the page compares with, to say that the voice or the export is out of date.
+        self.assertEqual(v["voice_made"], {"voice": settings.voice_for("en"), "speed": 0})
+        self.assertEqual(v["export_options"], {"formats": ["16:9", "9:16", "custom"], "quality": 720, "music_on": True,
+                                               "subtitles_wide": "both", "subtitles_tall": "burn", "custom_ratio": "3:2"})
+        listed = next(x for x in web.get("/api/videos").json() if x["id"] == v["id"])
+        self.assertEqual(web.get(listed["picture"]).headers["content-type"], "image/jpeg")
+        web.post(url + "/thumbnail", json={"format": "custom", "text": "One", "clip": 2})
+        web.post(url + "/thumbnail", json={"format": "custom", "text": "Two"})  # new text keeps the picture
+        self.assertEqual(web.get(url).json()["thumbs"]["custom"]["clip"], 2)
+        still = web.get("/api/library/thumb", params={"path": "farm/it's clip 1.mp4", "large": True, "at": 99})
+        self.assertEqual(still.status_code, 200)
 
         # Every file was shown to the AI once, and the first part got the clip it chose.
         self.assertEqual([len(x) for x in looked], [4])
@@ -346,8 +376,8 @@ class FullRun(unittest.TestCase):
         self.assertEqual(v["steps"]["export"]["status"], "todo")
         items[0]["path"] = "../secret.png"
         self.assertEqual(web.put(url + "/timeline", json=items).status_code, 400)
-        web.post(url + "/preview")
-        self.wait(v["id"], "assemble")
+        web.post(url + "/preview", json={"format": "custom"})
+        self.assertEqual(self.wait(v["id"], "assemble")["preview_format"], "custom")
         self.assertEqual(web.get(url + "/file/5_preview.mp4").status_code, 200)
         self.assertEqual(web.post(url + "/publish", json={}).status_code, 400)  # export is not approved any more
 
