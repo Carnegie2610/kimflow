@@ -1,4 +1,7 @@
 """App settings, with the default prompts. Everything here can be changed on the Settings page."""
+import math
+import re
+
 from . import db
 
 SECRETS = ["gemini_key", "openai_key", "azure_key"]
@@ -33,8 +36,7 @@ DEFAULTS = {
     "music_on": True,
     "music_volume": 12,
     "formats": ["16:9", "9:16"],
-    "custom_width": 1080,
-    "custom_height": 1350,
+    "custom_ratio": "4:5",
     "quality": 1080,
     "subtitles_wide": "file",
     "subtitles_tall": "burn",
@@ -74,8 +76,31 @@ def check_key(name, key):
         raise db.StepError("That looks like a Google key. Paste it into the Gemini box instead. It was not saved here.")
 
 
+def ratio(text):
+    """The two sides of an aspect ratio like 4:5 or 2.35:1."""
+    m = re.fullmatch(r"(\d{1,4}(?:\.\d{1,3})?):(\d{1,4}(?:\.\d{1,3})?)", str(text).replace(" ", ""))
+    a, b = (float(m[1]), float(m[2])) if m else (0, 0)
+    if not a or not b:
+        raise db.StepError("Type the aspect ratio as two numbers, for example 4 and 5.")
+    if not 0.25 <= a / b <= 4:
+        raise db.StepError("That shape is too long. The aspect ratio must stay between 4:1 and 1:4.")
+    return a, b
+
+
+def old_custom_size(saved):
+    """Earlier versions saved the custom size in pixels."""
+    try:
+        w, h = int(saved.pop("custom_width", 0)), int(saved.pop("custom_height", 0))
+        shape = f"{w // math.gcd(w, h)}:{h // math.gcd(w, h)}"
+        ratio(shape)
+        saved.setdefault("custom_ratio", shape)
+    except (ValueError, ZeroDivisionError, db.StepError):
+        pass
+
+
 def load() -> dict:
     saved = db.kv_get("settings", {})
+    old_custom_size(saved)
     out = {**DEFAULTS, **saved}
     for group in ("auto", "prompts"):
         out[group] = {**DEFAULTS[group], **saved.get(group, {})}
@@ -128,6 +153,8 @@ def save(change: dict) -> dict:
         elif isinstance(value, str):
             value = value.strip()
             check_key(key, value)
+        if key == "custom_ratio":
+            ratio(value)
         if key in ("auto", "prompts"):
             value = {**current[key], **{k: v for k, v in value.items() if k in DEFAULTS[key]}}
         current[key] = value

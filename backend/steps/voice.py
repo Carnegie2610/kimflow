@@ -271,7 +271,7 @@ def run(video, progress):
     target = folder / "3_voice.wav"
     if video.get("own_voice"):
         ff.to_wav(folder / video["own_voice"], target)
-        return finish(video, spread(text, 0, ff.wav_seconds(target)))
+        return {**finish(video, spread(text, 0, ff.wav_seconds(target))), "voice_made": None}
     voice_id, lang = chosen(video), language(video)
     speed = video.get("voice_speed", settings.load()["voice_speed"])
     pieces = chunks(text, LIMIT.get(voice_id.split(":")[0], 900))
@@ -293,4 +293,4 @@ def run(video, progress):
     finally:
         part.unlink(missing_ok=True)
         building.unlink(missing_ok=True)
-    return finish(video, times)
+    return {**finish(video, times), "voice_made": {"voice": voice_id, "speed": speed}}

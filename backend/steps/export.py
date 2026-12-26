@@ -19,17 +19,25 @@ RATIOS = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1)}
 SLUG = {"16:9": "wide", "9:16": "short", "1:1": "square", "custom": "custom"}
 
 
-def size(name, quality, s):
+LONGEST = 3840  # pixels, for a custom shape
+
+
+def size(name, quality, custom):
     if name == "custom":
-        w, h = int(s["custom_width"]), int(s["custom_height"])
-        if not (240 <= w <= 3840 and 240 <= h <= 3840):
-            raise StepError("The custom size must be between 240 and 3840 pixels.")
-        if quality < 720:  # quick preview
-            w, h = w * quality // min(w, h), h * quality // min(w, h)
-    else:
-        a, b = RATIOS[name]
-        w, h = quality * a // min(a, b), quality * b // min(a, b)
-    return w // 2 * 2, h // 2 * 2
+        a, b = settings.ratio(custom)
+        scale = min(quality / min(a, b), LONGEST / max(a, b))
+        return round(a * scale / 2) * 2, round(b * scale / 2) * 2
+    a, b = RATIOS[name]
+    return quality * a // min(a, b) // 2 * 2, quality * b // min(a, b) // 2 * 2
+
+
+def options(video, s):
+    """The choices an export was made with, so the page can tell when they have changed since."""
+    pick = lambda key: video[key] if video.get(key) is not None else s[key]
+    formats = [n for n in (video.get("formats") or s["formats"]) if n in SLUG]
+    return {"formats": formats, "quality": int(pick("quality")), "music_on": bool(pick("music_on")),
+            "subtitles_wide": pick("subtitles_wide"), "subtitles_tall": pick("subtitles_tall"),
+            "custom_ratio": pick("custom_ratio") if "custom" in formats else None}
 
 
 # ---------- subtitles ----------
@@ -164,7 +172,8 @@ def render(video, name, progress, quick=False):
     s, folder = settings.load(), db.folder(video["id"])
     if not video.get("timeline"):
         raise StepError("Assemble the clips first.")
-    w, h = size(name, 360 if quick else int(video.get("quality") or s["quality"]), s)
+    w, h = size(name, 360 if quick else int(video.get("quality") or s["quality"]),
+                video.get("custom_ratio") or s["custom_ratio"])
     words = json.loads((folder / "3_words.json").read_text(encoding="utf-8"))
     tall, total = h > w, assemble.needed(video)
     limit = float(s["short_max_seconds"] or 0)
@@ -224,7 +233,8 @@ def render(video, name, progress, quick=False):
 def run(video, progress):
     from . import publish, thumbnail
 
-    names = [n for n in (video.get("formats") or settings.load()["formats"]) if n in SLUG]
+    made_with = options(video, settings.load())
+    names = made_with["formats"]
     if not names:
         raise StepError("Tick at least one format.")
     results = {}
@@ -232,8 +242,10 @@ def run(video, progress):
         results[name] = render(video, name, lambda p, m: progress(int((i + p / 100) / len(names) * 92), m))
         results[name]["version"] = int(os.path.getmtime(db.folder(video["id"]) / results[name]["file"]))
     progress(94, "Writing the title, description and tags")
+    if "custom" in results:
+        results["custom"]["ratio"] = made_with["custom_ratio"]
     video = {**video, "exports": results}
-    out = {"exports": results, **publish.write_details(video)}
+    out = {"exports": results, "export_options": made_with, "thumbs": {}, **publish.write_details(video)}
     if video["title"] == "New video":
         out["title"] = out["meta"]["title"]
     for name in names:

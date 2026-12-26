@@ -2,9 +2,11 @@
 import logging
 import mimetypes
 import re
+import time
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from fastapi import Body, FastAPI, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
@@ -20,7 +22,7 @@ mimetypes.add_type("text/css", ".css")
 
 DIST = db.ROOT / "frontend" / "dist"
 OPTIONS = {"title", "url", "angle", "script_language", "voice", "voice_speed", "folders", "clip_picking",
-           "formats", "quality", "music_on", "music_seed", "subtitles_wide", "subtitles_tall", "meta", "channel"}
+           "formats", "custom_ratio", "quality", "music_on", "music_seed", "subtitles_wide", "subtitles_tall", "meta", "channel"}
 
 
 @asynccontextmanager
@@ -154,7 +156,8 @@ def library_pick(data: dict = Body()):
 
 
 @app.get("/api/library/thumb")
-def library_thumb(path: str):
+def library_thumb(path: str, large: bool = False, at: float | None = None):
+    """A still picture of a clip or image. `at` is the second of the clip to show."""
     src = assemble.inside(path)
     if not src.is_file() or src.suffix.lower() not in assemble.VIDEO | assemble.IMAGE:
         raise KeyError(path)
@@ -162,10 +165,15 @@ def library_thumb(path: str):
 
     folder = db.DATA / "thumbs"
     folder.mkdir(parents=True, exist_ok=True)
-    out = folder / (hashlib.sha1(f"{src}{src.stat().st_mtime_ns}".encode()).hexdigest() + ".jpg")
+    out = folder / (hashlib.sha1(f"{src}{src.stat().st_mtime_ns}{at}{large}".encode()).hexdigest() + ".jpg")
     if not out.exists():
-        seek = [] if src.suffix.lower() in assemble.IMAGE else ["-ss", min(1, assemble.describe(src)["clip_seconds"] / 2)]
-        ff.run([*seek, "-i", src, "-frames:v", 1, "-vf", "scale=240:-2", out])
+        seek = []
+        if src.suffix.lower() not in assemble.IMAGE:
+            length = assemble.describe(src)["clip_seconds"]
+            seek = ["-ss", min(1, length / 2) if at is None else max(0, min(at, length - 0.2))]
+        new = folder / f"{uuid.uuid4().hex}.jpg"  # the page can ask for the same picture twice at once
+        ff.run([*seek, "-i", src, "-frames:v", 1, "-vf", f"scale={960 if large else 240}:-2", new])
+        db.replace(new, out)
     return FileResponse(out, headers={"Cache-Control": "max-age=3600"})
 
 
@@ -173,7 +181,19 @@ def library_thumb(path: str):
 
 @app.get("/api/videos")
 def videos():
-    return [{k: v.get(k) for k in ("id", "title", "created", "steps")} for v in db.all_videos()]
+    return [{**{k: v.get(k) for k in ("id", "title", "created", "steps", "uploads")}, "picture": picture(v)}
+            for v in db.all_videos()]
+
+
+def picture(video):
+    """The address of a picture for the list of videos: its thumbnail, or else its first clip."""
+    for name in video.get("exports") or {}:
+        file = db.folder(video["id"]) / thumbnail.filename(name)
+        if file.is_file():
+            return f"/api/videos/{video['id']}/file/{file.name}?v={file.stat().st_mtime_ns}"
+    if video.get("timeline"):
+        return "/api/library/thumb?large=true&path=" + quote(video["timeline"][0]["path"])
+    return None
 
 
 @app.post("/api/videos")
@@ -202,6 +222,8 @@ def delete_video(video_id: str):
 
 @app.patch("/api/videos/{video_id}")
 def patch_video(video_id: str, change: dict = Body()):
+    if change.get("custom_ratio"):
+        settings.ratio(change["custom_ratio"])
     return db.update(video_id, {k: v for k, v in change.items() if k in OPTIONS})
 
 
@@ -272,13 +294,12 @@ def save_timeline(video_id: str, items: list[dict] = Body()):
 
 
 @app.post("/api/videos/{video_id}/preview")
-def preview(video_id: str):
+def preview(video_id: str, data: dict = Body({})):
     def work(video, progress):
-        names = video.get("formats") or settings.load()["formats"]
-        name = names[0] if names else "16:9"
+        names = [n for n in (video.get("formats") or settings.load()["formats"]) if n in export.SLUG] or ["16:9"]
+        name = data.get("format") if data.get("format") in names else names[0]
         export.render(video, name, progress, quick=True)
-        import time
-        return {"preview_version": int(time.time())}
+        return {"preview_version": int(time.time()), "preview_format": name}
 
     return pipeline.submit(video_id, "assemble", work)
 
@@ -289,9 +310,11 @@ def make_thumbnail(video_id: str, data: dict = Body()):
     if name not in (video.get("exports") or {}):
         raise StepError("Export this format first.")
     text = str(data.get("text", ""))
-    if data.get("ai"):
-        return thumbnail.make_ai(video, name, text)
-    return thumbnail.make(video, name, text, int(data.get("clip", 0)))
+    before = (video.get("thumbs") or {}).get(name) or {}
+    ai, clip = bool(data.get("ai")), int(data.get("clip", before.get("clip", 0)))
+    made = thumbnail.make_ai(video, name, text) if ai else thumbnail.make(video, name, text, clip)
+    db.update(video_id, lambda v: v.setdefault("thumbs", {}).update({name: {"ai": ai, "clip": clip, "version": made["version"]}}))
+    return made
 
 
 @app.post("/api/videos/{video_id}/details")

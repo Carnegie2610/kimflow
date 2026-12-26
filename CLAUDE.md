@@ -32,6 +32,9 @@ cd frontend && npm run dev                             # Vite dev server, proxie
   `pipeline.RUN`: it only starts when the user presses Upload.
 - `backend/db.py` stores each video as a JSON document in SQLite, with its files in `data/videos/<id>/`.
   Change videos through `db.update`, which holds the lock.
+- `frontend/src/`: `Home.jsx` lists the videos, `Video.jsx` is the frame around a step (step list, top buttons), `Steps.jsx`
+  has the steps, `Clips.jsx` the timeline, and `ui.jsx` the shared controls. `cues`, `readRatio`, `pixels` and
+  `exportOptions` repeat rules from `backend/`, so change both sides together.
 - `backend/settings.py` holds `DEFAULTS`, including prompts and model names. `save` ignores unknown keys, so a new
   setting must be added there.
 - `packaging/build.ps1` and `kimflow.iss` make the Windows installer, with its own Python. `.github/workflows/windows.yml`
