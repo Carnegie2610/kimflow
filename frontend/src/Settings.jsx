@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from './api.js'
 import { Check, Field, Saved, Upload } from './ui.jsx'
+import { VersionCard } from './Update.jsx'
 import { FORMATS, SUBTITLES, toggle } from './Steps.jsx'
 
 const PROMPTS = [
@@ -19,7 +20,7 @@ function Key({ name, label, hint, settings, saveSettings }) {
   )
 }
 
-export default function Settings({ settings, saveSettings, choices, attempt }) {
+export default function Settings({ settings, saveSettings, choices, attempt, update: version }) {
   const [channels, setChannels] = useState(null)
   const [connecting, setConnecting] = useState(false)
   const [reader, setReader] = useState(null)
@@ -105,6 +106,7 @@ export default function Settings({ settings, saveSettings, choices, attempt }) {
           <Field label="Quality"><select value={s.quality} onChange={e => num('quality')(e.target.value)}><option value="720">720p</option><option value="1080">1080p</option><option value="2160">4K</option></select></Field>
         </div>
       </section>
+      <VersionCard {...version} />
       <section className="card">
         <h3>YouTube reader</h3>
         <p className="muted">YouTube changes often. If KimFlow stops reading links, update this part. The download is small.</p>

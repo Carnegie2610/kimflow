@@ -1,0 +1,59 @@
+# Actions > Release a new version > Run workflow. Everyone who has KimFlow is then asked to update.
+name: Release a new version
+run-name: Release a new version
+
+on:
+  workflow_dispatch:
+    inputs:
+      whats_new:
+        description: "What is new? KimFlow shows this text to everyone who uses it."
+        required: true
+
+permissions:
+  contents: read
+
+concurrency: release
+
+jobs:
+  version:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    outputs:
+      number: ${{ steps.next.outputs.number }}
+    steps:
+      - id: next
+        name: Add one to the last version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          last=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name' | grep -E '^v1\.0\.[0-9]+$' | cut -d. -f3 | sort -n | tail -1)
+          number="1.0.$(( ${last:--1} + 1 ))"
+          echo "This will be version $number"
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    uses: ./.github/workflows/windows.yml
+    with:
+      version: ${{ needs.version.outputs.number }}
+
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Publish the installer that was just tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ needs.version.outputs.number }}
+          NEWS: ${{ inputs.whats_new }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name KimFlow-Setup
+          gh release create "v$NUMBER" KimFlow-Setup.exe --target "$GITHUB_SHA" --title "KimFlow $NUMBER" --notes "$NEWS" --latest
+          # The app refuses an update without this checksum.
+          gh api "repos/$GH_REPO/releases/latest" --jq '.assets[] | "\(.name) \(.size) \(.digest)"' | tee asset.txt
+          grep -q "KimFlow-Setup.exe .* sha256:" asset.txt

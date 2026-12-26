@@ -5,7 +5,7 @@ Turns one reference link and your own clips into a finished video. It runs on yo
 ## Start it
 
 - **Linux:** open a terminal in this folder and run `bash start.sh`
-- **Windows:** run `KimFlow-Setup.exe`, then open KimFlow from the desktop or the Start menu. It works on 64-bit
+- **Windows:** download [KimFlow-Setup.exe](https://github.com/Carnegie2610/kimflow/releases/latest/download/KimFlow-Setup.exe) and run it, then open KimFlow from the desktop or the Start menu. It works on 64-bit
   Windows 10 and 11, and you do not need Python or an administrator password.
 
 On Linux you need Python 3.10 to 3.13, and the first start downloads what it needs, which takes a few minutes.
@@ -15,13 +15,23 @@ one, KimFlow opens in your normal browser. The YouTube sign-in always opens in y
 **Windows says "Windows protected your PC"?** The installer is not signed with a paid certificate yet, so Windows does
 not know it. Press **More info**, then **Run anyway**. Only do this with an installer you got from this project.
 
+## Updates
+
+On Windows, KimFlow asks GitHub for a newer version each time it opens. If there is one, it shows what is new and how big
+the download is, and you choose **Update now** or **Later**. You can keep working during the download, and a download that
+stops goes on from where it was. Then press **Restart and install**. Your videos, settings, keys and clips stay.
+**Settings** shows your version and has a button to check again.
+
+On Linux, run `git pull` in this folder and start KimFlow again.
+
 ## Before your first video
 
 1. Open **Settings** and paste one key, either OpenAI or Gemini. One is enough for scripts and voice.
 2. Put clips and images in the `library` folder, with one folder inside it per topic.
 3. Put music you have the rights to in the `music` folder (optional).
 
-On Windows these folders are in `Videos\KimFlow`. The Start menu has a shortcut called **My clips and music**.
+On Windows these folders are in `KimFlow` in your user folder, for example `C:\Users\Ana\KimFlow`. If you used an
+earlier version, they stay in `Videos\KimFlow`. The Start menu has a shortcut called **My clips and music**.
 You can point KimFlow at other folders in Settings.
 
 ## The six steps
@@ -72,6 +82,17 @@ the descriptions are sent for each video. KimFlow looks at up to 240 new files p
   Do not share that folder. Updating or removing KimFlow on Windows keeps it, and keeps your clips.
 - **YouTube stops working?** Open **Settings** and press **Update the YouTube reader**, because YouTube changes often.
 - **Something went wrong?** `kimflow.log`, in the same folder as your data, has the details.
+
+## Release a new version
+
+Merging a change does not reach anyone by itself. When you want everyone to get it:
+
+1. Open [Release a new version](https://github.com/Carnegie2610/kimflow/actions/workflows/release.yml) and press **Run workflow**.
+2. Write in one or two sentences what is new, and press the green **Run workflow** button.
+
+GitHub picks the version number, builds the installer, tries it on a real Windows machine and publishes it only if
+everything works. That takes about half an hour. From then on KimFlow offers it to everyone, and the download link above
+gives the new version.
 
 ## For developers
 

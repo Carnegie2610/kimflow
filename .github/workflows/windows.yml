@@ -5,6 +5,11 @@ on:
   push:
     branches: [master]
   workflow_dispatch:
+  workflow_call:  # release.yml builds and tests the version that it publishes here
+    inputs:
+      version:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -57,12 +62,27 @@ jobs:
           python-version: "3.13"
       - name: Build
         shell: pwsh
-        run: packaging\build.ps1 -Version "0.2.${{ github.run_number }}"
+        run: packaging\build.ps1 -Version "${{ inputs.version || format('0.2.{0}', github.run_number) }}"
       - uses: actions/upload-artifact@v7
         with:
           name: KimFlow-Setup
           path: dist/KimFlow-Setup.exe
           compression-level: 0
+      - name: Turn on Windows' folder protection, which blocks unknown programs from Videos
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\Videos" | Out-Null
+          $old = Get-MpPreference
+          if ($old.ExclusionPath) { Remove-MpPreference -ExclusionPath $old.ExclusionPath }  # GitHub's machines skip whole drives
+          Set-MpPreference -DisableRealtimeMonitoring $false
+          Set-MpPreference -MAPSReporting Advanced -EnableControlledFolderAccess Enabled
+          Start-Sleep 25
+          # An installer that does need Videos must fail now, or this machine is not testing anything.
+          "[Setup]`nAppName=Probe`nAppVersion=1`nDefaultDirName={localappdata}\Probe`nPrivilegesRequired=lowest`nOutputDir=.`nOutputBaseFilename=probe`n[Dirs]`nName: `"{%USERPROFILE}\Videos\Probe`"" | Set-Content probe.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q probe.iss
+          $p = Start-Process .\probe.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES" -Wait -PassThru
+          if ($p.ExitCode) { "Folder protection is on." } else { "::warning::Folder protection did not start, so it was not tested." }
+          exit 0
       - name: Install
         shell: pwsh
         run: |
@@ -72,7 +92,7 @@ jobs:
           "Installed size: {0:N0} MB" -f ((Get-ChildItem $app -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
           if (-not (Test-Path "$env:USERPROFILE\Desktop\KimFlow.lnk")) { throw "no desktop shortcut" }
           "APP=$app" >> $env:GITHUB_ENV
-          "MEDIA=$env:USERPROFILE\Videos\KimFlow" >> $env:GITHUB_ENV
+          "MEDIA=$env:USERPROFILE\KimFlow" >> $env:GITHUB_ENV
       - name: Microsoft's C++ files come from the app, not from this machine
         shell: pwsh
         run: |
@@ -98,13 +118,33 @@ jobs:
           if ($LASTEXITCODE) { $failed = 1 }
           Get-Content "$env:LOCALAPPDATA\KimFlow\kimflow.log"
           if ($failed) { Get-Process python*, msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Id, Path; exit 1 }
+      - name: Update from inside the app
+        shell: pwsh
+        env:
+          PYTHONUTF8: "1"
+          KIMFLOW_DEBUG_PORT: "9222"
+          KIMFLOW_UPDATE_URL: "http://127.0.0.1:9333/latest"
+        run: |
+          python packaging\update_smoke.py "$env:APP" dist\KimFlow-Setup.exe shots
+          $failed = $LASTEXITCODE
+          Get-Content "$env:LOCALAPPDATA\KimFlow\update.log" -Tail 40 -ErrorAction SilentlyContinue
+          if ($failed) { Get-Content "$env:LOCALAPPDATA\KimFlow\kimflow.log" -Tail 40; exit 1 }
       - name: Update over the top, then uninstall
         shell: pwsh
         run: |
           Get-Process python, pythonw -ErrorAction SilentlyContinue | Where-Object Path -like "$env:APP*" | Stop-Process -Force
           Start-Sleep 2
+          # This time the desktop is protected, and there are clips in Videos from an earlier version.
+          Set-MpPreference -EnableControlledFolderAccess Disabled  # it blocks this script too
+          Start-Sleep 10
+          New-Item -ItemType Directory "$env:USERPROFILE\Videos\KimFlow\library" | Out-Null
+          Remove-Item "$env:USERPROFILE\Desktop\KimFlow.lnk"
+          icacls "$env:USERPROFILE\Desktop" /deny "${env:USERNAME}:(WD,AD)"
           $p = Start-Process dist\KimFlow-Setup.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES" -Wait -PassThru
+          icacls "$env:USERPROFILE\Desktop" /remove:d "$env:USERNAME"
           if ($p.ExitCode) { throw "the update failed" }
+          $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:APPDATA\Microsoft\Windows\Start Menu\Programs\KimFlow\My clips and music.lnk")
+          if ($link.TargetPath -ne "$env:USERPROFILE\Videos\KimFlow") { throw "the clips shortcut leads to $($link.TargetPath)" }
           & "$env:APP\python\python.exe" -c "import yt_dlp, backend.main"
           if ($LASTEXITCODE) { throw "KimFlow is broken after the update" }
           Start-Process "$env:APP\unins000.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES" -Wait

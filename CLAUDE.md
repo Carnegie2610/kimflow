@@ -36,7 +36,11 @@ cd frontend && npm run dev                             # Vite dev server, proxie
   setting must be added there.
 - `packaging/build.ps1` and `kimflow.iss` make the Windows installer, with its own Python. `.github/workflows/windows.yml`
   builds it, installs it and runs `packaging/smoke.py` against it. An `installed.txt` beside `run.py` moves the data to
-  `%LOCALAPPDATA%\KimFlow` and the media to `Videos\KimFlow`.
+  `%LOCALAPPDATA%\KimFlow` and the media to `%USERPROFILE%\KimFlow`. Windows can block writing to Videos, Documents and the
+  desktop, so nothing may depend on those.
+- `backend/updates.py` offers the newest GitHub release to the installed app, downloads it and hands over to the installer,
+  which waits for KimFlow to end (`/WAITFOR`) and opens it again. `.github/workflows/release.yml` publishes a release when the
+  user runs it. `packaging/update_smoke.py` tries a real update, with `KIMFLOW_UPDATE_URL` pointing at a pretend GitHub.
 - `backend/desktop.py` shows the app window: pywebview with WebView2 on Windows, Chrome's app mode on Linux, and the
   normal browser if neither works. `run.py` serves on a second thread and ends the process when the window closes.
 - `backend/llm.py` tries Gemini first, then OpenAI. `backend/ff.py` wraps the FFmpeg from `imageio-ffmpeg`.
@@ -46,6 +50,7 @@ cd frontend && npm run dev                             # Vite dev server, proxie
 - Raise `StepError` with a plain, actionable message for problems the user can fix; the API returns it as a 400.
 - Keep the `only_this_page` middleware in `backend/main.py`: it checks the host and requires `x-kimflow: 1` on writes.
 - Never send saved API keys to the UI (`settings.public` blanks them), and never commit `data/`, which holds keys.
+- Never publish a release without an explicit user action: every installed app offers it to its user.
 - Never upload to YouTube without an explicit user action.
 - Keep Linux and Windows working: `start.sh` and `start.bat` should stay in step.
   On Windows an open file cannot be replaced or deleted, so use `db.replace` for files the browser may be playing.

@@ -30,21 +30,75 @@ Type: filesandordirs; Name: "{app}\frontend"
 Source: "..\build\app\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 Source: "kimflow.ico"; DestDir: "{app}"
 
-[Dirs]
-Name: "{%USERPROFILE}\Videos\KimFlow\library"; Flags: uninsneveruninstall
-Name: "{%USERPROFILE}\Videos\KimFlow\music"; Flags: uninsneveruninstall
-
 [Tasks]
 Name: desktopicon; Description: "Put KimFlow on the desktop"
 
 [Icons]
 Name: "{userprograms}\KimFlow\KimFlow"; Filename: "{app}\python\pythonw.exe"; Parameters: "-X utf8 ""{app}\run.py"""; WorkingDir: "{app}"; IconFilename: "{app}\kimflow.ico"; AppUserModelID: "KimFlow"
-Name: "{userprograms}\KimFlow\My clips and music"; Filename: "{%USERPROFILE}\Videos\KimFlow"
-Name: "{userdesktop}\KimFlow"; Filename: "{app}\python\pythonw.exe"; Parameters: "-X utf8 ""{app}\run.py"""; WorkingDir: "{app}"; IconFilename: "{app}\kimflow.ico"; AppUserModelID: "KimFlow"; Tasks: desktopicon
+Name: "{userprograms}\KimFlow\My clips and music"; Filename: "{code:MediaDir}"
+Name: "{userdesktop}\KimFlow"; Filename: "{app}\python\pythonw.exe"; Parameters: "-X utf8 ""{app}\run.py"""; WorkingDir: "{app}"; IconFilename: "{app}\kimflow.ico"; AppUserModelID: "KimFlow"; Tasks: desktopicon; Check: DesktopWritable
 
 [Run]
 Filename: "{app}\python\python.exe"; Parameters: "-m compileall -q ""{app}\python\Lib"" ""{app}\backend"""; StatusMsg: "Preparing KimFlow for a faster start..."; Flags: runhidden
 Filename: "{app}\python\pythonw.exe"; Parameters: "-X utf8 ""{app}\run.py"""; WorkingDir: "{app}"; Description: "Start KimFlow"; Flags: postinstall nowait skipifsilent
+; After an update from inside KimFlow, open it again.
+Filename: "{app}\python\pythonw.exe"; Parameters: "-X utf8 ""{app}\run.py"""; WorkingDir: "{app}"; Flags: nowait; Check: Updating
+
+[Code]
+{ Windows can stop unknown programs from writing to Videos and the desktop ("Controlled folder access").
+  Nothing here may stop the installation because of that. }
+
+function MediaDir(Param: String): String;
+begin
+  { People who already have clips in Videos keep them there. run.py makes the same choice. }
+  Result := GetEnv('USERPROFILE') + '\Videos\KimFlow';
+  if not DirExists(Result + '\library') then
+    Result := GetEnv('USERPROFILE') + '\KimFlow';
+end;
+
+function DesktopWritable: Boolean;
+var
+  Probe: String;
+begin
+  Probe := ExpandConstant('{userdesktop}\KimFlow-setup-test.tmp');
+  Result := SaveStringToFile(Probe, '', False);
+  if Result then
+    DeleteFile(Probe)
+  else
+    Log('The desktop cannot be written to, so there is no desktop shortcut.');
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssInstall then
+    if not (ForceDirectories(MediaDir('') + '\library') and ForceDirectories(MediaDir('') + '\music')) then
+      Log('The media folders could not be created. KimFlow tries again when it starts.');
+end;
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
+
+[Code]
+{ backend\updates.py starts this installer with /WAITFOR=<its process number>, and then closes KimFlow. }
+function OpenProcess(Access: LongWord; Inherit: LongWord; Id: LongWord): LongWord; external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(Handle: LongWord; Milliseconds: LongWord): LongWord; external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(Handle: LongWord): LongWord; external 'CloseHandle@kernel32.dll stdcall';
+
+function Updating: Boolean;
+begin
+  Result := ExpandConstant('{param:WAITFOR|}') <> '';
+end;
+
+function InitializeSetup: Boolean;
+var
+  Handle: LongWord;
+begin
+  if Updating then begin
+    Handle := OpenProcess($100000, 0, StrToIntDef(ExpandConstant('{param:WAITFOR|}'), 0));
+    if Handle <> 0 then begin
+      WaitForSingleObject(Handle, 30000);
+      CloseHandle(Handle);
+    end;
+  end;
+  Result := True;
+end;

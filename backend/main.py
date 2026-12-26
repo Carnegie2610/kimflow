@@ -1,4 +1,5 @@
 """The local web server. It only listens on this computer."""
+import logging
 import mimetypes
 import re
 from contextlib import asynccontextmanager
@@ -9,7 +10,7 @@ from fastapi import Body, FastAPI, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import db, desktop, ff, pipeline, settings
+from . import db, desktop, ff, pipeline, settings, updates
 from .db import StepError
 from .steps import assemble, export, publish, script, thumbnail, transcript, voice
 
@@ -25,7 +26,10 @@ OPTIONS = {"title", "url", "angle", "script_language", "voice", "voice_speed", "
 @asynccontextmanager
 async def lifespan(_):
     for name in ("library", "music"):
-        (db.MEDIA / name).mkdir(parents=True, exist_ok=True)
+        try:
+            (db.MEDIA / name).mkdir(parents=True, exist_ok=True)
+        except OSError as e:  # the Clips step tells the user when the folder is missing
+            logging.getLogger("kimflow").warning("Could not create the %s folder: %s", name, e)
     pipeline.recover()
     yield
 
@@ -88,6 +92,16 @@ def reader_update():
     if any(pipeline.busy(v) for v in db.all_videos()):
         raise StepError("Wait for the current step to finish before updating.")
     return {"version": transcript.update_reader(), "updated": True}
+
+
+@app.get("/api/update")
+def update_status():
+    return updates.first_look()
+
+
+@app.post("/api/update/{action}")
+def update_action(action: str):
+    return {"check": updates.check, "download": updates.download, "stop": updates.stop, "install": updates.install}[action]()
 
 
 @app.post("/api/voices/preview")
