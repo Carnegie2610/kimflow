@@ -44,6 +44,8 @@ cd frontend && npm run dev                             # Vite dev server, proxie
 - `backend/updates.py` offers the newest GitHub release to the installed app, downloads it and hands over to the installer,
   which waits for KimFlow to end (`/WAITFOR`) and opens it again. `.github/workflows/release.yml` publishes a release when the
   user runs it. `packaging/update_smoke.py` tries a real update, with `KIMFLOW_UPDATE_URL` pointing at a pretend GitHub.
+- `site/` is the public download page, plain HTML without a build step. `.github/workflows/pages.yml` puts it on GitHub Pages when
+  it changes on master. Its download button always gives the newest release.
 - `backend/desktop.py` shows the app window: pywebview with WebView2 on Windows, Chrome's app mode on Linux, and the
   normal browser if neither works. `run.py` serves on a second thread and ends the process when the window closes.
 - `backend/llm.py` tries Gemini first, then OpenAI. `backend/ff.py` wraps the FFmpeg from `imageio-ffmpeg`.

@@ -2,6 +2,8 @@
 
 Turns one reference link and your own clips into a finished video. It runs on your PC.
 
+Download page: https://carnegie2610.github.io/kimflow/
+
 ## Start it
 
 - **Linux:** open a terminal in this folder and run `bash start.sh`
