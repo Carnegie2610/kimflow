@@ -40,7 +40,7 @@ export default function App() {
   return (
     <>
       <header className="bar">
-        <a className="logo" href="#home"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26"><rect width="26" height="26" rx="6" /><path d="M9.5 7l9 6-9 6z" /></svg>KimFlow</a>
+        <a className="logo" href="#home"><img src="/logo.svg" alt="" width="36" height="36" />KimFlow</a>
         <nav><a href="#home" aria-current={at.page !== 'settings' ? 'page' : undefined}>Videos</a>
           <a href="#settings" aria-current={at.page === 'settings' ? 'page' : undefined}>Settings</a></nav>
       </header>

@@ -11,7 +11,7 @@
 <meta property="og:url" content="https://carnegie2610.github.io/kimflow/">
 <meta property="og:image" content="https://carnegie2610.github.io/kimflow/share.jpg">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'><rect width='26' height='26' rx='6' fill='%23cf380f'/><path d='M9.5 7l9 6-9 6z' fill='white'/></svg>">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
 <link rel="preload" href="instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 <style>
 @font-face { font-family: "Instrument Sans"; src: url(instrument-sans.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
@@ -39,6 +39,7 @@ section h2 + p { color: var(--soft); margin-top: 10px; max-width: 60ch; }
 .hero a:not(.button) { color: inherit; }
 .top { display: flex; align-items: center; justify-content: space-between; min-height: 72px; }
 .logo { display: flex; align-items: center; gap: 10px; font-size: 21px; font-weight: 700; letter-spacing: -.02em; }
+.logo img { width: 40px; }
 .intro { padding-top: clamp(28px, 5vw, 60px); display: grid; justify-items: center; text-align: center; gap: 20px; }
 .intro h1 { max-width: 15ch; }
 .lead { font-size: clamp(18px, 1.8vw, 21px); line-height: 1.45; max-width: 48ch; text-wrap: pretty; }
@@ -84,7 +85,7 @@ footer a { color: inherit; padding: 4px 0; } footer span { margin-right: auto; p
 <header class="hero">
   <div class="wrap">
     <div class="top">
-      <div class="logo"><svg aria-hidden="true" width="30" height="30" viewBox="0 0 26 26"><rect width="26" height="26" rx="6" fill="#fff"/><path d="M9.5 7l9 6-9 6z" fill="#cf380f"/></svg>KimFlow</div>
+      <div class="logo"><img src="logo.svg" alt="" width="40" height="40">KimFlow</div>
       <a href="#install">How to install</a>
     </div>
     <div class="intro">
