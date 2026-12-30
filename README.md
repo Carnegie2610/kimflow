@@ -88,6 +88,10 @@ the descriptions are sent for each video. KimFlow looks at up to 240 new files p
 - **Edge voices:** they need no key, but they are an unofficial service. Use them for testing, not for your channel.
 - **Your data:** videos, settings and keys are in the `data` folder on Linux, and in `%LOCALAPPDATA%\KimFlow` on Windows.
   Do not share that folder. Updating or removing KimFlow on Windows keeps it, and keeps your clips.
+- **Usage numbers:** KimFlow tells its maker how it is used, and shows a notice with an off switch before it starts. It sends a
+  random number for your installation, the KimFlow version, Windows or Linux, how often KimFlow is opened, which steps finish
+  and where a step fails. The maker also sees the country. It never sends links, titles, scripts, file names or keys, and
+  your internet address is not kept. Turn it off in **Settings**, then **Updates and models**.
 - **YouTube stops working?** Open **Settings**, then **Updates and models**, and press **Update the YouTube reader**, because YouTube changes often.
 - **Something went wrong?** `kimflow.log`, in the same folder as your data, has the details.
 
@@ -102,6 +106,18 @@ GitHub picks the version number, builds the installer, tries it on a real Window
 everything works. That takes about half an hour. From then on KimFlow offers it to everyone, and the download link above
 gives the new version.
 
+## See how KimFlow is used
+
+The private dashboard is at `/dashboard` on the download page's address. It needs the page to be on Vercel, set up once:
+
+1. In the Vercel project, open **Storage**, create an **Upstash** Redis database on the free plan and connect it to the project.
+2. Open **Settings**, then **Environment Variables**, and add `DASHBOARD_PASSWORD` with a password of at least 12 characters.
+   Only people with this password can see the numbers. Do not use a password you use somewhere else.
+3. Open **Deployments** and redeploy the newest one, so that it picks up both.
+4. Put the address in `ADDRESS` in `backend/usage.py`, for example `https://your-page.vercel.app/api/usage`, and release a new version.
+
+People appear once they have opened that version, unless they turn sharing off.
+
 ## For developers
 
 - `backend/steps/` has one file per step, and each step saves its result in `data/videos/<id>/` for the next one.
@@ -110,4 +126,4 @@ gives the new version.
 - `packaging/` makes the Windows installer. GitHub builds it and tries it on a real Windows machine for every pull
   request: open the **Actions** tab, choose a run, and download **KimFlow-Setup**.
 - On Windows you can also run the source code with `start.bat`, which needs Python 3.10 to 3.13.
-- Tests: `.venv/bin/python -m unittest tests.test_kimflow`
+- Tests: `.venv/bin/python -m unittest tests.test_kimflow` and `node --test tests/dashboard.test.mjs`

@@ -2,7 +2,7 @@
 import logging
 from concurrent.futures import ThreadPoolExecutor
 
-from . import db, settings
+from . import db, settings, usage
 from .db import STEPS, StepError
 from .steps import assemble, export, publish, script, transcript, voice
 
@@ -51,6 +51,7 @@ def submit(video_id, step, work, after=None):
                 log.exception("Step %s failed", step)
             message = str(e) if known else f"Something went wrong: {type(e).__name__}: {str(e)[:300]}"
             set_step(video_id, step, status="error", message=message)
+            usage.failed(step, e)
 
     _pool.submit(job)
     return video
@@ -69,6 +70,7 @@ def start(video_id, step):
             v["steps"][step].update(status="review", message="", progress=100)
             reset_after(v, step)
         db.update(video_id, change)
+        usage.count("done:" + step)
         if settings.load()["auto"].get(step):
             approve(video_id, step)
             if STEPS[STEPS.index(step) + 1] in RUN:

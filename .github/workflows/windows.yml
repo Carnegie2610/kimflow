@@ -31,6 +31,7 @@ jobs:
           cache-dependency-path: requirements.txt
       - run: python -m pip install --quiet -r requirements.txt
       - run: python -m unittest -v tests.test_kimflow
+      - run: node --test tests/dashboard.test.mjs
 
   start-bat:
     runs-on: windows-latest

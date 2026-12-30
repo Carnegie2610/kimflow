@@ -42,6 +42,7 @@ DEFAULTS = {
     "subtitles_tall": "burn",
     "short_max_seconds": 175,
     "disclosure": "The voice in this video is AI-generated.",
+    "share_usage": "",  # shown (the notice is on the screen), yes, no, or empty before the notice
     "prompts": {
         "script": (
             "You write voiceover scripts for a YouTube channel.\n"
