@@ -21,7 +21,7 @@ os.environ["KIMFLOW_DATA"] = TMP.name + "/data"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from backend import db, ff, llm, main, settings, updates  # noqa: E402
+from backend import db, ff, llm, main, settings, updates, usage  # noqa: E402
 from backend.steps import assemble, export, match, publish, script, transcript, voice  # noqa: E402
 
 SOURCE = ("Bees are small but they do a huge job for farms all over the world. In 1990 a farmer counted 500 hives "
@@ -487,6 +487,75 @@ class Updates(unittest.TestCase):
             self.assertEqual(self.web.get("/api/update").json()["error"], "")  # quiet when KimFlow opens offline
         with mock.patch.object(updates, "current", lambda: ""), mock.patch.object(updates.httpx, "get", side_effect=AssertionError):
             self.assertIsNone(self.web.post("/api/update/check").json()["new"])  # not the installed app
+
+
+class Usage(unittest.TestCase):
+    """A pretend dashboard server that is offline at first."""
+
+    def setUp(self):
+        test, self.got, self.offline = self, [], True
+
+        class Server(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if not test.offline:
+                    test.got.append(body)
+                self.send_response(503 if test.offline else 204)
+                self.end_headers()
+
+            def log_message(self, *_):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        for patch in (mock.patch.object(usage, "ADDRESS", f"http://127.0.0.1:{server.server_port}"),
+                      mock.patch.object(usage, "threading")):  # send only when the test says so
+            patch.start()
+            self.addCleanup(patch.stop)
+        db.kv_set("usage", None)
+        settings.save({"share_usage": ""})
+        self.addCleanup(settings.save, {"share_usage": ""})
+        self.web = TestClient(main.app, base_url="http://127.0.0.1:8765", headers={"X-KimFlow": "1"})
+
+    def share(self, answer):
+        return self.web.put("/api/settings", json={"share_usage": answer}).json()
+
+    def test_nothing_before_the_notice_or_after_turning_it_off(self):
+        self.offline = False
+        self.assertTrue(self.web.get("/api/settings").json()["usage_ready"])
+        for answer in ("", "no"):
+            self.share(answer)
+            usage.count("opened")
+            usage.send()
+        self.assertEqual((self.got, db.kv_get("usage")), ([], None))
+        self.share("shown")
+        self.share("no")
+        usage.send()  # what was counted earlier is not sent either
+        self.assertEqual(self.got, [])
+
+    def test_numbers_wait_for_the_internet_and_hold_no_texts(self):
+        self.share("shown")  # this counts as opening KimFlow
+        self.share("yes")
+        try:
+            transcript.video_id("https://secret.example/private-link")
+        except db.StepError as e:
+            usage.failed("transcript", e)
+        usage.send()
+        self.offline = False
+        usage.send()
+        usage.send()  # nothing new, so nothing is sent
+        self.assertEqual(len(self.got), 1)
+        numbers, = self.got[0]["days"].values()
+        self.assertEqual(numbers, {"opened": 1, "failed:transcript:transcript.video_id.StepError": 1})
+        self.assertEqual(set(self.got[0]), {"id", "version", "system", "days"})
+        self.assertNotIn("secret", json.dumps(self.got))
+
+    def test_a_problem_never_stops_the_work(self):
+        self.share("yes")
+        with mock.patch.object(db, "kv_set", side_effect=OSError("disk full")):
+            usage.count("opened")
 
 
 if __name__ == "__main__":

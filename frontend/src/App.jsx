@@ -3,6 +3,7 @@ import { api } from './api.js'
 import Home from './Home.jsx'
 import Settings from './Settings.jsx'
 import Video from './Video.jsx'
+import UsageNote from './Usage.jsx'
 import { UpdateNote, useUpdate } from './Update.jsx'
 
 function readHash() {
@@ -27,12 +28,13 @@ export default function App() {
     return () => removeEventListener('hashchange', on)
   }, [attempt])
 
-  const saveSettings = change => attempt(async () => { setSettings(await api('/settings', { method: 'PUT', body: change })); return true })
+  const saveSettings = useCallback(change => attempt(async () => { setSettings(await api('/settings', { method: 'PUT', body: change })); return true }), [attempt])
   const update = useUpdate(attempt)
   const shared = { attempt, settings, choices, saveSettings, update }
   const notes = <>
     {error && <div className="alert floating" role="alert">{error}<button className="plain" aria-label="Close" onClick={() => setError('')}>×</button></div>}
     <UpdateNote {...update} />
+    {settings && <UsageNote {...{ settings, saveSettings }} />}
   </>
 
   if (!settings || !choices) return <div className="page">{notes}<p className="muted">Loading…</p></div>

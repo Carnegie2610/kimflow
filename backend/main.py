@@ -12,7 +12,7 @@ from fastapi import Body, FastAPI, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import db, desktop, ff, pipeline, settings, updates
+from . import db, desktop, ff, pipeline, settings, updates, usage
 from .db import StepError
 from .steps import assemble, export, publish, script, thumbnail, transcript, voice
 
@@ -33,6 +33,7 @@ async def lifespan(_):
         except OSError as e:  # the Clips step tells the user when the folder is missing
             logging.getLogger("kimflow").warning("Could not create the %s folder: %s", name, e)
     pipeline.recover()
+    usage.count("opened")
     yield
 
 
@@ -63,12 +64,16 @@ async def missing(_, e):
 
 @app.get("/api/settings")
 def get_settings():
-    return settings.public()
+    return {**settings.public(), "usage_ready": bool(usage.ADDRESS)}
 
 
 @app.put("/api/settings")
 def put_settings(change: dict = Body()):
-    return settings.save(change)
+    was_on = usage.on()
+    settings.save(change)
+    if usage.on() and not was_on:
+        usage.count("opened")
+    return get_settings()
 
 
 @app.get("/api/choices")
@@ -202,6 +207,7 @@ def create_video(data: dict = Body()):
     if url:
         transcript.video_id(url)
     video = db.create({"title": "", "url": url, "angle": str(data.get("angle") or "")})
+    usage.count("started")
     if url:
         return pipeline.start(video["id"], "transcript")
     return db.update(video["id"], {"title": "New video"})
@@ -329,8 +335,12 @@ def publish_video(video_id: str, options: dict = Body()):
     if video["steps"]["export"]["status"] != "approved":
         raise StepError("Approve the exported video first.")
     publish.body(video.get("meta", {}), options, "en")  # show mistakes straight away
-    return pipeline.submit(video_id, "publish", lambda v, progress: publish.upload(v, options, progress),
-                           lambda: pipeline.set_step(video_id, "publish", status="approved", message="", progress=100))
+
+    def finished():
+        pipeline.set_step(video_id, "publish", status="approved", message="", progress=100)
+        usage.count("done:publish")
+
+    return pipeline.submit(video_id, "publish", lambda v, progress: publish.upload(v, options, progress), finished)
 
 
 @app.get("/api/videos/{video_id}/file/{name}")

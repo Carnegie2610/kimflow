@@ -14,6 +14,7 @@ bash start.sh                                          # create .venv, install r
 .venv/bin/python run.py                                # start only (KIMFLOW_PORT, KIMFLOW_NO_BROWSER=1 for no window)
 .venv/bin/python -m unittest tests.test_kimflow        # all tests; online services are faked, FFmpeg is real
 .venv/bin/python -m unittest tests.test_kimflow.Pieces.test_links   # one test
+node --test tests/dashboard.test.mjs                   # the dashboard's server side
 cd frontend && npm install && npm run build            # rebuild the UI into frontend/dist
 cd frontend && npm run dev                             # Vite dev server, proxies /api to port 8765
 ```
@@ -44,6 +45,9 @@ cd frontend && npm run dev                             # Vite dev server, proxie
 - `backend/updates.py` offers the newest GitHub release to the installed app, downloads it and hands over to the installer,
   which waits for KimFlow to end (`/WAITFOR`) and opens it again. `.github/workflows/release.yml` publishes a release when the
   user runs it. `packaging/update_smoke.py` tries a real update, with `KIMFLOW_UPDATE_URL` pointing at a pretend GitHub.
+- `backend/usage.py` counts openings, finished steps and failures, and sends them to `site/api/usage.mjs` once the page has
+  shown the notice, unless the user turns it off. Vercel runs `site/api/` (no packages, Upstash Redis for storage) and `site/dashboard/` shows the numbers to whoever has
+  `DASHBOARD_PASSWORD`. `ADDRESS` in `usage.py` is empty until the site's address is known, and then nothing is asked or sent.
 - `site/` is the public download page, plain HTML without a build step. `.github/workflows/pages.yml` puts it on GitHub Pages when
   it changes on master. Its download button always gives the newest release.
 - The logo is `frontend/public/logo.svg`, with a simpler `icon.svg` for tiny sizes. `site/` has copies of both, and
@@ -57,6 +61,8 @@ cd frontend && npm run dev                             # Vite dev server, proxie
 - Raise `StepError` with a plain, actionable message for problems the user can fix; the API returns it as a 400.
 - Keep the `only_this_page` middleware in `backend/main.py`: it checks the host and requires `x-kimflow: 1` on writes.
 - Never send saved API keys to the UI (`settings.public` blanks them), and never commit `data/`, which holds keys.
+- Never add links, titles, texts, file names or error messages to the usage numbers, and never send any before the
+  notice was shown or after it was turned off.
 - Never publish a release without an explicit user action: every installed app offers it to its user.
 - Never upload to YouTube without an explicit user action.
 - Keep Linux and Windows working: `start.sh` and `start.bat` should stay in step.

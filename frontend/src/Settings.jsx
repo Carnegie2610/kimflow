@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from './api.js'
 import { Choice, Field, FormatTiles, Icon, Range, Ratio, Saved, Stepper, Switch, Tile, Upload, toggle, useListen } from './ui.jsx'
+import { SHARED } from './Usage.jsx'
 import { hasKey } from './Steps.jsx'
 import { TransitionPicture } from './pictures/transitions.jsx'
 import bee from './pictures/bee.svg'
@@ -223,6 +224,7 @@ function AppSettings({ s, save, attempt, update }) {
       <Line title={`YouTube reader${reader ? ' ' + reader.version : ''}`} hint={reader?.updated ? `Version ${reader.version} is ready. Close KimFlow and start it again to use it.` : 'YouTube changes often. Update this if KimFlow stops reading links. The download is small.'}>
         <button disabled={!!busy} onClick={refresh}>{busy === 'reader' ? 'Updating…' : 'Update the YouTube reader'}</button></Line>
     </div>
+    {s.usage_ready && <Switch label="Share anonymous usage" hint={SHARED} checked={s.share_usage !== 'no'} onChange={on => save({ share_usage: on ? 'yes' : 'no' })} />}
     <Group title="AI models" hint="Change these only when a service retires a model.">
       <div className="models">{MODELS.map(([k, n]) => <Field key={k} label={n}><Saved value={s[k]} onSave={v => save({ [k]: v })} /></Field>)}</div></Group>
   </>
