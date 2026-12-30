@@ -16,7 +16,7 @@ function database() {
     const name = find(end), token = name && env(name.replace(/URL$/, 'TOKEN'))
     if (token) return { url: env(name), token }
   }
-  const name = find('REDIS_URL') || find('KV_URL')
+  const name = Object.keys(process.env).find(k => /^rediss?:\/\//.test(process.env[k]))
   if (name) return { url: env(name), token: env(name) }
   throw Object.assign(new Error('No database is connected'), { missing: true })
 }
