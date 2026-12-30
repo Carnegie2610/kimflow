@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-23 -43.5 348 348">
+  <defs><linearGradient id="arm" gradientUnits="userSpaceOnUse" x1="150" y1="85" x2="225" y2="10"><stop offset="0" stop-color="#9e2114"/><stop offset="0.35" stop-color="#e23414"/><stop offset="0.7" stop-color="#ee4420"/><stop offset="1" stop-color="#ff7a5c"/></linearGradient><linearGradient id="arm2" gradientUnits="userSpaceOnUse" x1="185" y1="105" x2="275" y2="10"><stop offset="0" stop-color="#9e2114"/><stop offset="0.35" stop-color="#de3314"/><stop offset="0.7" stop-color="#fb5a33"/><stop offset="1" stop-color="#ff7a5c"/></linearGradient><linearGradient id="thin" gradientUnits="userSpaceOnUse" x1="50" y1="10" x2="130" y2="56"><stop offset="0" stop-color="#f04a28"/><stop offset="0.5" stop-color="#d83818"/><stop offset="1" stop-color="#8a1f14"/></linearGradient><linearGradient id="shine" gradientUnits="userSpaceOnUse" x1="9" y1="0" x2="190" y2="0"><stop offset="0" stop-color="#ff5a30" stop-opacity="0.4"/><stop offset="1" stop-color="#ff8d78"/></linearGradient></defs>
+  <rect x="-23" y="-43.5" width="348" height="348" rx="69.6" fill="#0e111a"/>
+  <polygon fill="#e63716" points="9,8 207,130.5 9,253 9,225 161,130.5 9,36"/>
+  <polygon fill="url(#shine)" points="9,17 192,130.5 9,244 9,235 177,130.5 9,26"/>
+  <polygon fill="#e63716" points="9,53.5 135,130.5 9,207.5 9,182.5 94,130.5 9,78.5"/>
+  <polygon fill="url(#shine)" points="9,62 121,130.5 9,199 9,190 107,130.5 9,71"/>
+  <g id="half">
+    <polygon fill="url(#thin)" points="49,10 61,10 130,54 126,59"/>
+    <polygon fill="url(#arm)" points="189,10 236,10 164,88 135.5,69.5"/>
+    <polygon fill="#ff8a6e" points="207,12 211,12 163,66 161,64"/>
+    <polygon fill="url(#arm2)" points="256,10 293,10 199.5,109.5 178,96"/>
+    <polygon fill="#ff8a6e" points="266,12 271,12 206,84 203,82"/>
+  </g>
+  <use href="#half" transform="matrix(1 0 0 -1 0 261)"/>
+</svg>

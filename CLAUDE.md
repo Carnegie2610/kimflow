@@ -46,6 +46,8 @@ cd frontend && npm run dev                             # Vite dev server, proxie
   user runs it. `packaging/update_smoke.py` tries a real update, with `KIMFLOW_UPDATE_URL` pointing at a pretend GitHub.
 - `site/` is the public download page, plain HTML without a build step. `.github/workflows/pages.yml` puts it on GitHub Pages when
   it changes on master. Its download button always gives the newest release.
+- The logo is `frontend/public/logo.svg`, with a simpler `icon.svg` for tiny sizes. `site/` has copies of both, and
+  `packaging/kimflow.ico` is the Windows version, so change them together.
 - `backend/desktop.py` shows the app window: pywebview with WebView2 on Windows, Chrome's app mode on Linux, and the
   normal browser if neither works. `run.py` serves on a second thread and ends the process when the window closes.
 - `backend/llm.py` tries Gemini first, then OpenAI. `backend/ff.py` wraps the FFmpeg from `imageio-ffmpeg`.
