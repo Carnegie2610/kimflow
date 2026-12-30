@@ -1,6 +1,7 @@
 // The dashboard's server side (site/api), with a pretend Upstash.  Run: node --test tests/dashboard.test.mjs
 import { beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
+import net from 'node:net'
 
 process.env.KV_REST_API_URL = 'https://db.example'
 process.env.KV_REST_API_TOKEN = 'token'
@@ -76,5 +77,55 @@ test('a missing database gives a clear message', async () => {
   const r = await enter()
   process.env.KV_REST_API_URL = 'https://db.example'
   assert.equal(r.status, 503)
-  assert.match((await r.json()).error, /Upstash/)
+  assert.match((await r.json()).error, /No database/)
+})
+
+test('a prefix before the names in Vercel is fine', async () => {
+  const { KV_REST_API_URL: url, KV_REST_API_TOKEN: token } = process.env
+  delete process.env.KV_REST_API_URL
+  delete process.env.KV_REST_API_TOKEN
+  Object.assign(process.env, { STORAGE_KV_REST_API_URL: url, STORAGE_KV_REST_API_TOKEN: token })
+  assert.equal((await enter()).status, 200)
+  delete process.env.STORAGE_KV_REST_API_URL
+  Object.assign(process.env, { KV_REST_API_URL: url, KV_REST_API_TOKEN: token })
+})
+
+test('a database with a redis:// address works too', async () => {
+  const { KV_REST_API_URL: url } = process.env, seen = []
+  const encode = v => v === null ? '$-1\r\n' : typeof v === 'number' ? `:${v}\r\n` : Array.isArray(v) ? `*${v.length}\r\n${v.map(encode).join('')}` : `$${Buffer.byteLength(v)}\r\n${v}\r\n`
+  const server = net.createServer(socket => {
+    socket.on('error', () => {})
+    socket.on('data', async all => {
+      const parts = all.toString().split('\r\n')
+      let out = ''
+      while (parts.length > 1) {
+        const n = +parts.shift().slice(1), command = Array.from({ length: n }, () => (parts.shift(), parts.shift()))
+        seen.push(command)
+        out += command[0] === 'AUTH' ? command[2] === 'pass@word' ? '+OK\r\n' : '-WRONGPASS wrong\r\n' : encode(run(command))
+      }
+      for (let i = 0; i < out.length; i += 9) {  // in small pieces, as a slow connection does
+        socket.write(out.slice(i, i + 9))
+        await new Promise(setImmediate)
+      }
+    })
+  })
+  await new Promise(r => server.listen(0, '127.0.0.1', r))
+  delete process.env.KV_REST_API_URL
+  const address = password => `redis://default:${password}@127.0.0.1:${server.address().port}`
+  try {
+    process.env.REDIS_URL = address('pass%40word')
+    assert.equal((await send(call(use(), { 'x-vercel-ip-country': 'CM' }))).status, 204)
+    const cookie = (await enter()).headers.get('set-cookie').split(';')[0]
+    const { users } = await (await look(cookie)).json()
+    assert.equal(users[0].country, 'CM')
+    assert.deepEqual(seen[0], ['AUTH', 'default', 'pass@word'])
+    process.env.REDIS_URL = address('wrong')
+    const r = await enter()
+    assert.equal(r.status, 503)
+    assert.match((await r.json()).error, /connected but does not answer/)
+  } finally {
+    delete process.env.REDIS_URL
+    process.env.KV_REST_API_URL = url
+    server.close()
+  }
 })
