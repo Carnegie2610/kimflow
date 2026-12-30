@@ -4,7 +4,8 @@ import { KEY, answer, passwordReady, passwordRight, redis, signIn, signOut, sign
 const DAYS = 90
 const broken = e => {
   console.error(e)
-  return answer(503, { error: 'The database does not answer. In Vercel, open Storage, check that Upstash Redis is connected to this project, and redeploy.' })
+  return answer(503, { error: e.missing ? 'No database is connected to this version of the page. In Vercel, open Storage, connect a Redis database to this project, and redeploy.'
+    : 'The database is connected but does not answer. In Vercel, open Storage and check that it is active. The details are in the project logs.' })
 }
 const pairs = list => Array.from({ length: (list || []).length / 2 }, (_, i) => [list[2 * i], list[2 * i + 1]])
 

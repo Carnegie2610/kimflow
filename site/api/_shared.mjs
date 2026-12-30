@@ -1,5 +1,6 @@
 // Storage, limits and sign-in for the two addresses in this folder. Vercel does not serve files that start with "_".
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import { run } from './_redis.mjs'
 
 export const KEY = 'kimflow:'
 const MONTH = 30 * 86400
@@ -8,10 +9,22 @@ const env = name => process.env[name] || ''
 export const answer = (status, body, headers = {}) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers } })
 
-/** Runs Redis commands in one request and returns their results. */
+/** The connected database. Vercel can put a prefix of the user's choice before these names. */
+function database() {
+  const find = end => Object.keys(process.env).sort((a, b) => a.length - b.length).find(k => k.endsWith(end) && process.env[k])
+  for (const end of ['KV_REST_API_URL', 'UPSTASH_REDIS_REST_URL']) {
+    const name = find(end), token = name && env(name.replace(/URL$/, 'TOKEN'))
+    if (token) return { url: env(name), token }
+  }
+  const name = find('REDIS_URL') || find('KV_URL')
+  if (name) return { url: env(name), token: env(name) }
+  throw Object.assign(new Error('No database is connected'), { missing: true })
+}
+
+/** Runs Redis commands in one go and returns their results. */
 export async function redis(...commands) {
-  const url = env('KV_REST_API_URL') || env('UPSTASH_REDIS_REST_URL'), token = env('KV_REST_API_TOKEN') || env('UPSTASH_REDIS_REST_TOKEN')
-  if (!url || !token) throw new Error('No database is connected')
+  const { url, token } = database()
+  if (/^rediss?:/.test(url)) return run(url, commands)
   const r = await fetch(url.replace(/\/$/, '') + '/pipeline', { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(commands) })
   if (!r.ok) throw new Error(`The database answered ${r.status}`)
   return (await r.json()).map(x => { if (x.error) throw new Error(x.error); return x.result })
@@ -20,7 +33,7 @@ export async function redis(...commands) {
 /** At most `most` requests an hour from one address. The address is stored only as a keyed hash, for an hour. */
 export async function tooMany(request, what, most) {
   const from = request.headers.get('x-real-ip') || request.headers.get('x-forwarded-for') || ''
-  const key = `${KEY}limit:${what}:${createHmac('sha256', env('KV_REST_API_TOKEN') || env('UPSTASH_REDIS_REST_TOKEN')).update(from).digest('hex').slice(0, 24)}`
+  const key = `${KEY}limit:${what}:${createHmac('sha256', database().token).update(from).digest('hex').slice(0, 24)}`
   const [, tries] = await redis(['SET', key, 0, 'EX', 3600, 'NX'], ['INCR', key])
   return tries > most
 }

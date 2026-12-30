@@ -46,7 +46,7 @@ cd frontend && npm run dev                             # Vite dev server, proxie
   which waits for KimFlow to end (`/WAITFOR`) and opens it again. `.github/workflows/release.yml` publishes a release when the
   user runs it. `packaging/update_smoke.py` tries a real update, with `KIMFLOW_UPDATE_URL` pointing at a pretend GitHub.
 - `backend/usage.py` counts openings, finished steps and failures, and sends them to `site/api/usage.mjs` once the page has
-  shown the notice, unless the user turns it off. Vercel runs `site/api/` (no packages, Upstash Redis for storage) and `site/dashboard/` shows the numbers to whoever has
+  shown the notice, unless the user turns it off. Vercel runs `site/api/` (no packages; storage is Redis, through Upstash's web address or a `redis://` one) and `site/dashboard/` shows the numbers to whoever has
   `DASHBOARD_PASSWORD`. `ADDRESS` in `usage.py` is empty until the site's address is known, and then nothing is asked or sent.
 - `site/` is the public download page, plain HTML without a build step. `.github/workflows/pages.yml` puts it on GitHub Pages when
   it changes on master. Its download button always gives the newest release.

@@ -110,7 +110,7 @@ gives the new version.
 
 The private dashboard is at `/dashboard` on the download page's address. It needs the page to be on Vercel, set up once:
 
-1. In the Vercel project, open **Storage**, create an **Upstash** Redis database on the free plan and connect it to the project.
+1. In the Vercel project, open **Storage**, create a **Redis** or **Upstash for Redis** database on the free plan and connect it to the project.
 2. Open **Settings**, then **Environment Variables**, and add `DASHBOARD_PASSWORD` with a password of at least 12 characters.
    Only people with this password can see the numbers. Do not use a password you use somewhere else.
 3. Open **Deployments** and redeploy the newest one, so that it picks up both.
